@@ -49,6 +49,10 @@ var _mud_timer: float = 1.6
 var _env_force: Vector2 = Vector2.ZERO
 var _suspicious_pos: Vector2 = Vector2.ZERO
 var _suspicious_timer: float = 0.0
+var _stare_timer := 0.0
+var _staring := false
+var _tracking_hidden := false
+var _alert_pending := false
 var _floor_slippery: bool = false
 
 var _freeze_timer: float = 0.0
@@ -68,6 +72,7 @@ var _active: bool = false
 
 func _ready() -> void:
 	z_index = 11
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 
 func setup_ghost(
@@ -115,6 +120,11 @@ func setup_ghost(
 	_mud_timer = randf_range(1.0, GameConfig.BRUTE_MUD_INTERVAL)
 	_env_force = Vector2.ZERO
 	_suspicious_timer = 0.0
+	_suspicious_pos = Vector2.INF
+	_stare_timer = 0.0
+	_staring = false
+	_tracking_hidden = false
+	_alert_pending = false
 	_floor_slippery = false
 	_charges_left = 1
 	_freeze_timer = 0.0
@@ -143,8 +153,14 @@ func is_spawning() -> bool:
 
 func alert_to_position(world_pos: Vector2, aggressive: bool = true) -> void:
 	_suspicious_pos = world_pos
-	_suspicious_timer = GameConfig.MIMIC_SUSPICIOUS_TIME
+	_suspicious_timer = 0.0 if aggressive else GameConfig.MIMIC_SUSPICIOUS_TIME
+	_stare_timer = 0.0
+	_staring = false
+	_tracking_hidden = false
+	_alert_pending = aggressive
+	_state_timer = 0.0
 	state = GhostState.CHASE if aggressive else GhostState.SUSPICIOUS
+	queue_redraw()
 
 
 func is_frozen() -> bool:
@@ -215,6 +231,54 @@ func get_radius() -> float:
 			return base * 0.94
 		_:
 			return base
+
+
+func _pursuit_target(delta: float, player: PlayerEntity, physics: WorldPhysics) -> Vector2:
+	var pos := player.global_position
+	_staring = false
+	if _alert_pending:
+		if player.mimic_phase in [PlayerEntity.MimicPhase.TUNING, PlayerEntity.MimicPhase.HIDDEN]:
+			_alert_pending = false
+		elif global_position.distance_to(_suspicious_pos) <= get_radius():
+			_alert_pending = false
+		else:
+			return _suspicious_pos
+
+	if player.mimic_phase == PlayerEntity.MimicPhase.HIDDEN:
+		if not _tracking_hidden:
+			if not _suspicious_pos.is_finite():
+				_suspicious_pos = pos
+			alert_to_position(_suspicious_pos, false)
+			_tracking_hidden = true
+		var close := global_position.distance_to(pos) <= GameConfig.MIMIC_OK_DETECT_DIST
+		if not close or (physics != null and physics.is_line_blocked(global_position, pos)):
+			_stare_timer = 0.0
+		elif player.mimic_tier == 2 or player.mimic_tell_active:
+			# 单次破绽短于识破阈值，完美拟态在视线未断时跨破绽累计。
+			_staring = true
+			_stare_timer += delta
+			if _stare_timer >= GameConfig.MIMIC_OK_STARE_TIME:
+				alert_to_position(pos)
+				player.cancel_mimic("caught")
+			return pos
+	elif _tracking_hidden or player.mimic_phase == PlayerEntity.MimicPhase.TUNING:
+		if state == GhostState.SUSPICIOUS:
+			state = GhostState.CHASE
+		_tracking_hidden = false
+		_stare_timer = 0.0
+		_suspicious_timer = 0.0
+
+	if state == GhostState.SUSPICIOUS:
+		_suspicious_timer = maxf(0.0, _suspicious_timer - delta)
+		if _suspicious_timer > 0.0:
+			var angle := TAU * _suspicious_timer / GameConfig.MIMIC_SUSPICIOUS_TIME
+			return _suspicious_pos + Vector2.from_angle(angle) * GameConfig.MIMIC_SEARCH_RADIUS
+		if _tracking_hidden:
+			return global_position
+		state = GhostState.CHASE
+	if physics == null or not physics.is_line_blocked(global_position, pos):
+		_suspicious_pos = pos
+	return pos
 
 
 func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacles: Array[Rect2], room_number: int, room_view: RoomView = null) -> void:
@@ -293,8 +357,7 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 		queue_redraw()
 		return
 
-	# 追猎目标：玩家
-	var target_pos := player.global_position
+	var target_pos := _pursuit_target(delta, player, physics)
 	var prev_pos := global_position
 	var r_bound := get_radius() * GameConfig.GHOST_COLLISION_SCALE
 	if physics != null:
@@ -302,10 +365,11 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 	var to_target := target_pos - global_position
 	var dist := global_position.distance_to(player.global_position)
 	var dir_to_target := to_target.normalized()
-	if physics == null and dist <= 1.0:
+	if physics == null and dist <= 1.0 and state == GhostState.CHASE and not _alert_pending:
 		dir_to_target = Vector2.UP
-	if absf(dir_to_target.x) > 0.14:
-		_face_left = dir_to_target.x < 0.0
+	var facing_dir := _charge_dir if state == GhostState.CHARGE else dir_to_target
+	if absf(facing_dir.x) > 0.14:
+		_face_left = facing_dir.x < 0.0
 
 	var base_speed := minf(
 		GameConfig.GHOST_BASE_SPEED + float(room_number - 1) * GameConfig.GHOST_SPEED_PER_ROOM + float(shape_level - 1) * 14.0,
@@ -334,14 +398,22 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 	if state == GhostState.FLEE:
 		state = GhostState.CHASE
 	var blinking := state == GhostState.BLINK_WINDUP
-	_step_ai(delta, player, room_rect, base_speed, dist, dir_to_target, physics)
+	var charging := state == GhostState.CHARGE
+	if _alert_pending:
+		global_position += to_target.limit_length(base_speed * GameConfig.MIMIC_ALERT_SPEED_SCALE * delta)
+	elif state == GhostState.SUSPICIOUS:
+		if not _staring:
+			global_position += to_target.limit_length(base_speed * GameConfig.MIMIC_SEARCH_SPEED_SCALE * delta)
+	else:
+		_step_ai(delta, player, room_rect, base_speed, dist, dir_to_target, physics)
 	if physics != null:
 		if blinking:
 			prev_pos = global_position
-		else:
+		elif not charging:
 			global_position = prev_pos + (global_position - prev_pos).limit_length(to_target.length())
 
-	global_position += _env_force * delta
+	if not _staring:
+		global_position += _env_force * delta
 	if physics != null:
 		_sweep_motion(physics, prev_pos, delta)
 		if is_dead:
@@ -357,7 +429,7 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 	var touching := global_position.distance_to(player.global_position) <= touch_dist
 	if touching and physics != null:
 		touching = not physics.is_line_blocked(global_position, player.global_position)
-	if touching and not player.is_airborne():
+	if touching and not player.is_airborne() and player.mimic_phase in [PlayerEntity.MimicPhase.NONE, PlayerEntity.MimicPhase.BUSTED_STUN]:
 		player_caught.emit(global_position)
 
 	queue_redraw()
@@ -426,8 +498,6 @@ func _step_ai(delta: float, player: PlayerEntity, room_rect: Rect2, base_speed: 
 				_state_timer = GameConfig.GHOST_CHARGE_DURATION
 		GhostState.CHARGE:
 			var charge_spd := GameConfig.GHOST_CHARGE_SPEED + float(shape_level - 1) * 28.0
-			if physics != null:
-				_charge_dir = dir_to_player
 			global_position += _charge_dir * charge_spd * delta
 			_state_timer -= delta
 			if _state_timer <= 0.0:
@@ -581,6 +651,18 @@ func _draw() -> void:
 		draw_rect(ice_box, GameConfig.COLOR_FREEZE, false, 2.4)
 
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	if state == GhostState.SUSPICIOUS and (_staring or _suspicious_timer > 0.0):
+		var font := ThemeDB.fallback_font
+		var mark := "?!" if _staring else "?"
+		var size := GameConfig.MIMIC_MARK_SIZE
+		var color := GameConfig.COLOR_GOLD
+		if _staring:
+			color = GameConfig.COLOR_SPIKE.lightened(maxf(0.0, sin(_anim_time * GameConfig.MIMIC_FLASH_RATE)) * 0.5)
+		var width := font.get_string_size(mark, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		var origin := Vector2(-width * 0.5, hover - z_height - r * 2.7 - size).round()
+		draw_string_outline(font, origin, mark, HORIZONTAL_ALIGNMENT_LEFT, -1, size, int(GameConfig.MIMIC_BORDER * 2), GameConfig.MIMIC_INK)
+		draw_string(font, origin, mark, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 	# 受伤后（或盾鬼常驻）在头顶显示清晰像素血条
 	if hp < max_hp or ghost_type == GameConfig.GhostType.BRUTE:

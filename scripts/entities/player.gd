@@ -75,7 +75,9 @@ var weapon_cooldown_maxes: Dictionary = {
 var _switch_lock_timer: float = 0.0
 var _pan_visual_timer: float = 0.0
 
-# 变色果冻拟态状态（Phase 1 冻结契约，由 Codex 在 Phase 2 完整实现）
+var _tune_mouse_x := 0.0
+var _mimic_click := false
+var _mimic_tile := StyleBoxFlat.new()
 var mimic_phase: int = MimicPhase.NONE
 var mimic_prop: Dictionary = {}
 var mimic_hue: float = 0.0
@@ -119,6 +121,7 @@ var _controls_enabled: bool = false
 
 func _ready() -> void:
 	z_index = 10
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 
 func reset_for_run(start_pos: Vector2) -> void:
@@ -168,15 +171,7 @@ func reset_for_run(start_pos: Vector2) -> void:
 	}
 	_switch_lock_timer = 0.25
 	_pan_visual_timer = 0.0
-	mimic_phase = MimicPhase.NONE
-	mimic_prop = {}
-	mimic_hue = 0.0
-	mimic_match = 0.0
-	mimic_tier = 0
-	mimic_timer = 0.0
-	mimic_tell_active = false
-	pop_bonus_timer = 0.0
-	pop_bonus_mult = 1.0
+	_reset_mimic()
 
 	_jetpack_timer = 0.0
 	_dash_timer = 0.0
@@ -255,6 +250,7 @@ func set_controls_enabled(enabled: bool) -> void:
 
 
 func place_in_room(start_pos: Vector2) -> void:
+	_reset_mimic()
 	global_position = start_pos
 	ground_z = 0.0
 	_shadow_visibility = 1.0
@@ -282,8 +278,115 @@ func is_airborne() -> bool:
 	return z_height - ground_z > GameConfig.AIRBORNE_CLEARANCE or _jetpack_timer > 0.0
 
 
-func try_attach_mimic_prop(_prop: Dictionary) -> bool:
+func _reset_mimic() -> void:
+	mimic_phase = MimicPhase.NONE
+	mimic_prop = {}
+	mimic_hue = 0.0
+	mimic_match = 0.0
+	mimic_tier = 0
+	mimic_timer = 0.0
+	mimic_tell_active = false
+	pop_bonus_timer = 0.0
+	pop_bonus_mult = 1.0
+	mimic_duration_max = 1.0
+	_mimic_click = false
+	_tune_mouse_x = 0.0
+
+
+func try_attach_mimic_prop(prop: Dictionary) -> bool:
+	if prop.is_empty() or hp <= 0 or mimic_phase != MimicPhase.NONE or is_airborne():
+		return false
+	if not prop.get("pos") is Vector2 or not prop.get("color") is Color or not prop.has("hue"):
+		return false
+	global_position = prop["pos"]
+	ground_z = float(prop.get("z", ground_z))
+	z_height = ground_z
+	z_velocity = 0.0
+	_was_airborne = false
+	_dash_timer = 0.0
+	_spring_horiz_vel = Vector2.ZERO
+	_knockback_vel = Vector2.ZERO
+	_slip_vel = Vector2.ZERO
+	velocity_xy = Vector2.ZERO
+	_trail.clear()
+	_reset_mimic()
+	mimic_prop = prop.duplicate()
+	var size: Vector2 = mimic_prop.get("size", GameConfig.MIMIC_DEFAULT_SIZE)
+	_mimic_tile.border_color = GameConfig.MIMIC_INK
+	_mimic_tile.set_border_width_all(int(GameConfig.MIMIC_BORDER))
+	_mimic_tile.set_corner_radius_all(int(minf(size.x, size.y) * 0.25))
+	mimic_phase = MimicPhase.TUNING
+	mimic_duration_max = GameConfig.MIMIC_TUNING_MAX_TIME
+	mimic_timer = mimic_duration_max
+	_tune_mouse_x = get_viewport().get_mouse_position().x
+	var offset := randf_range(GameConfig.MIMIC_HUE_OFFSET_MIN, GameConfig.MIMIC_HUE_OFFSET_MAX)
+	_set_mimic_hue(float(mimic_prop.hue) + offset)
+	mimic_tuning_started.emit(mimic_prop)
+	sound_requested.emit("switch")
+	queue_redraw()
+	return true
+
+
+func _set_mimic_hue(hue: float) -> void:
+	mimic_hue = fposmod(hue, 1.0)
+	var diff := absf(mimic_hue - float(mimic_prop.hue))
+	mimic_match = clampf(1.0 - minf(diff, 1.0 - diff) * GameConfig.MIMIC_MATCH_FALLOFF, 0.0, 1.0)
+
+
+func _input(event: InputEvent) -> void:
+	if _controls_enabled and mimic_phase in [MimicPhase.TUNING, MimicPhase.HIDDEN]:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			_mimic_click = true
+
+
+func _update_mimic(delta: float) -> void:
+	mimic_timer = maxf(0.0, mimic_timer - delta)
+	var confirm := _controls_enabled and (_mimic_click or Input.is_action_just_pressed("use_item"))
+	_mimic_click = false
+	match mimic_phase:
+		MimicPhase.TUNING:
+			if _controls_enabled:
+				var mouse_x := get_viewport().get_mouse_position().x
+				if absf(mouse_x - _tune_mouse_x) > GameConfig.MIMIC_MOUSE_THRESHOLD:
+					_tune_mouse_x = mouse_x
+					_set_mimic_hue(mouse_x / get_viewport_rect().size.x)
+				else:
+					var axis := Input.get_axis("move_left", "move_right")
+					_set_mimic_hue(mimic_hue + axis * GameConfig.MIMIC_HUE_SPEED * delta)
+			if confirm or mimic_timer <= 0.0:
+				_lock_mimic_color()
+		MimicPhase.HIDDEN:
+			var elapsed := mimic_duration_max - mimic_timer
+			mimic_tell_active = elapsed >= GameConfig.MIMIC_TELL_INTERVAL and fposmod(elapsed, GameConfig.MIMIC_TELL_INTERVAL) < GameConfig.MIMIC_TELL_DURATION
+			if mimic_timer <= 0.0:
+				cancel_mimic("timeout")
+			elif confirm or (_controls_enabled and _pop_pressed()):
+				cancel_mimic("pop_out")
+		MimicPhase.BUSTED_STUN:
+			if mimic_timer <= 0.0:
+				_reset_mimic()
+
+
+func _pop_pressed() -> bool:
+	for action in ["dash", "move_left", "move_right", "move_up", "move_down"]:
+		if Input.is_action_just_pressed(action):
+			return true
 	return false
+
+
+func _lock_mimic_color() -> void:
+	_set_mimic_hue(mimic_hue)
+	if mimic_match < GameConfig.MIMIC_OK_MATCH:
+		mimic_tier = 3
+		cancel_mimic("busted")
+		return
+	mimic_tier = 1 if mimic_match >= GameConfig.MIMIC_PERFECT_MATCH else 2
+	mimic_phase = MimicPhase.HIDDEN
+	mimic_duration_max = GameConfig.MIMIC_HIDDEN_DURATION
+	if mimic_tier == 2:
+		mimic_duration_max *= GameConfig.MIMIC_OK_DURATION_SCALE
+	mimic_timer = mimic_duration_max
+	mimic_locked.emit(mimic_tier, mimic_match, mimic_prop)
 
 
 func consume_pop_bonus() -> float:
@@ -295,11 +398,28 @@ func consume_pop_bonus() -> float:
 	return mult
 
 
-func cancel_mimic(_reason: String = "pop_out") -> void:
-	mimic_phase = MimicPhase.NONE
-	mimic_prop = {}
-	mimic_timer = 0.0
-	mimic_tell_active = false
+func cancel_mimic(reason: String = "pop_out") -> void:
+	if mimic_phase not in [MimicPhase.TUNING, MimicPhase.HIDDEN]:
+		return
+	var prev_tier := mimic_tier
+	var hidden := mimic_phase == MimicPhase.HIDDEN
+	var prev_prop := mimic_prop
+	var prev_match := mimic_match
+	_reset_mimic()
+	if reason == "pop_out" and hidden:
+		pop_bonus_timer = GameConfig.MIMIC_POP_BONUS_TIME
+		pop_bonus_mult = GameConfig.MIMIC_PERFECT_MULT if prev_tier == 1 else GameConfig.MIMIC_OK_MULT
+		_dash_cooldown = GameConfig.PLAYER_DASH_COOLDOWN * GameConfig.MIMIC_POP_COOLDOWN_SCALE
+		z_velocity = GameConfig.MIMIC_POP_LIFT
+	elif reason in ["caught", "busted"]:
+		mimic_phase = MimicPhase.BUSTED_STUN
+		mimic_tier = 3
+		mimic_duration_max = GameConfig.MIMIC_BUST_STUN_TIME
+		mimic_timer = mimic_duration_max
+	if reason == "busted":
+		mimic_locked.emit(mimic_tier, prev_match, prev_prop)
+	mimic_exited.emit(reason, global_position, ground_z, prev_tier)
+	queue_redraw()
 
 
 func get_mimic_ui_state() -> Dictionary:
@@ -312,6 +432,7 @@ func get_mimic_ui_state() -> Dictionary:
 		"time_left": mimic_timer,
 		"time_max": mimic_duration_max,
 		"tell": mimic_tell_active,
+		"pop_bonus": pop_bonus_timer,
 		"label": str(mimic_prop.get("label", "")),
 	}
 
@@ -506,7 +627,7 @@ func launch_spring(dir: Vector2, z_vel: float, horiz_boost: float) -> void:
 
 
 func trigger_weapon_fire() -> bool:
-	if current_weapon == GameConfig.WeaponType.NONE:
+	if mimic_phase != MimicPhase.NONE or current_weapon == GameConfig.WeaponType.NONE:
 		return false
 	if get_weapon_cooldown(current_weapon) > 0.0 or _switch_lock_timer > 0.0:
 		return false
@@ -563,18 +684,6 @@ var _bound_room: RoomView = null
 
 func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2, room_view: RoomView = null) -> void:
 	_bound_room = room_view
-	var physics := room_view.physics if room_view != null else null
-	var supported := true
-	if physics != null and physics.is_configured():
-		var origin := physics.sample(global_position)
-		supported = origin.supported
-		if supported:
-			ground_z = origin.surface_z
-			z_height = maxf(z_height, ground_z)
-	else:
-		physics = null
-		ground_z = 0.0
-		_shadow_visibility = 1.0
 	_anim_time += delta
 	_invuln_timer = maxf(0.0, _invuln_timer - delta)
 	for it in ITEM_ORDER:
@@ -587,6 +696,26 @@ func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2, room
 	_squash = _squash.lerp(Vector2.ONE, minf(delta * 12.0, 1.0))
 	_recoil_kick = maxf(0.0, _recoil_kick - delta * 46.0)
 
+	pop_bonus_timer = maxf(0.0, pop_bonus_timer - delta)
+	if pop_bonus_timer <= 0.0:
+		pop_bonus_mult = 1.0
+	if mimic_phase != MimicPhase.NONE:
+		_update_mimic(delta)
+		queue_redraw()
+		return
+
+	var physics := room_view.physics if room_view != null else null
+	var supported := true
+	if physics != null and physics.is_configured():
+		var origin := physics.sample(global_position)
+		supported = origin.supported
+		if supported:
+			ground_z = origin.surface_z
+			z_height = maxf(z_height, ground_z)
+	else:
+		physics = null
+		ground_z = 0.0
+		_shadow_visibility = 1.0
 	if _controls_enabled:
 		var mouse_world := get_global_mouse_position()
 		var to_mouse := mouse_world - global_position
@@ -595,6 +724,8 @@ func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2, room
 		if absf(aim_dir.x) > 0.12:
 			_face_left = aim_dir.x < 0.0
 		_handle_input()
+		if mimic_phase == MimicPhase.TUNING:
+			return
 
 	var input_dir := _read_move_input() if _controls_enabled else Vector2.ZERO
 	if input_dir.length_squared() > 0.01:
@@ -616,7 +747,6 @@ func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2, room
 		z_height = lerpf(z_height, target_z, minf(delta * 14.0, 1.0))
 		z_velocity = 0.0
 	elif _dash_timer > 0.0:
-		_dash_timer = maxf(0.0, _dash_timer - delta)
 		velocity_xy = _dash_dir * GameConfig.PLAYER_DASH_SPEED
 	else:
 		var desired_vel := input_dir * move_speed
@@ -659,9 +789,19 @@ func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2, room
 
 		global_position = next_pos
 	_was_airborne = is_airborne()
+	if _dash_timer > 0.0:
+		if _try_dash_attach():
+			return
+		_dash_timer = maxf(0.0, _dash_timer - delta)
 
 	_update_trail(delta, _jetpack_timer > 0.0 or _dash_timer > 0.0 or _spring_horiz_vel.length() > 140.0)
 	queue_redraw()
+
+
+func _try_dash_attach() -> bool:
+	if _bound_room == null or is_airborne():
+		return false
+	return try_attach_mimic_prop(_bound_room.find_mimic_prop_near(global_position, ground_z))
 
 
 func _land_on_ground() -> void:
@@ -722,6 +862,8 @@ func _handle_input() -> void:
 		_squash = Vector2(1.26, 0.78)
 		sound_requested.emit("dash")
 		dash_burst.emit(global_position, GameConfig.COLOR_PLAYER_ACCENT)
+		if _try_dash_attach():
+			return
 
 	if Input.is_action_just_pressed("use_item") and get_item_cooldown(current_item) <= 0.0:
 		_activate_item()
@@ -839,7 +981,74 @@ func _update_trail(delta: float, emit_new: bool) -> void:
 			})
 
 
+func _draw_mimic() -> void:
+	var pulse := sin(_anim_time * GameConfig.MIMIC_FLASH_RATE)
+	var shake := pulse * GameConfig.MIMIC_SHAKE if mimic_tell_active else 0.0
+	draw_set_transform(Vector2(shake, -z_height))
+	var target: Color = mimic_prop.color
+	var tint := Color.from_hsv(mimic_hue, target.s, target.v) if mimic_phase == MimicPhase.TUNING else target
+	var size: Vector2 = mimic_prop.get("size", GameConfig.MIMIC_DEFAULT_SIZE)
+	var box := Rect2(-size * 0.5, size)
+	var ink := GameConfig.MIMIC_INK
+	var border := GameConfig.MIMIC_BORDER
+	var px := GameConfig.MIMIC_PIXEL
+	match mimic_prop.get("shape", ""):
+		"keycap":
+			draw_rect(box.grow(border), ink)
+			draw_rect(box, tint.darkened(0.32))
+			var face := box.grow_individual(-border, 0, -border, -size.y * 0.2)
+			draw_rect(face, tint)
+			draw_line(face.position, face.position + Vector2.RIGHT * face.size.x, tint.lightened(0.4), px)
+		"switch":
+			draw_rect(box.grow(border), ink)
+			draw_rect(box, tint)
+			var slot := tint.darkened(0.55)
+			draw_rect(Rect2(box.position.x * 0.6, -border, size.x * 0.6, border * 2), slot)
+			draw_rect(Rect2(-border, box.position.y * 0.6, border * 2, size.y * 0.6), slot)
+		_:
+			_mimic_tile.bg_color = tint
+			draw_style_box(_mimic_tile, box.grow(border))
+
+	if mimic_phase == MimicPhase.TUNING:
+		_draw_hue_rail(box.position.y - GameConfig.MIMIC_RAIL_GAP, pulse)
+	else:
+		var edge := box.grow(border + px)
+		var corners := [edge.position, Vector2(edge.end.x, edge.position.y), edge.end, Vector2(edge.position.x, edge.end.y)]
+		for i in range(corners.size()):
+			draw_dashed_line(corners[i], corners[(i + 1) % corners.size()], Color(Color.WHITE, 0.28), 1.0, border)
+		var blink := mimic_tell_active and pulse > 0.0
+		var eye_size := Vector2(px * 2, 1.0 if blink else px * 3)
+		var glance := roundf(sin(_anim_time * 3.0) * px)
+		for side in [-1, 1]:
+			var eye := Vector2(side * size.x * 0.15 + glance, 0.0)
+			draw_rect(Rect2(eye - eye_size * 0.5, eye_size), ink)
+		if mimic_tell_active:
+			var drop := Vector2(size.x * 0.3, box.position.y - border * 3)
+			draw_circle(drop, border + px, ink)
+			draw_circle(drop, border, GameConfig.COLOR_JETPACK)
+			draw_rect(Rect2(drop - Vector2(px, border * 2), Vector2(px, border * 2)), GameConfig.COLOR_JETPACK)
+	draw_set_transform(Vector2.ZERO)
+
+
+func _draw_hue_rail(bottom: float, pulse: float) -> void:
+	var size := GameConfig.MIMIC_RAIL_SIZE
+	var rail := Rect2(Vector2(-size.x * 0.5, bottom - size.y), size)
+	var px := GameConfig.MIMIC_PIXEL
+	draw_rect(rail.grow(GameConfig.MIMIC_BORDER), GameConfig.MIMIC_INK)
+	for x in range(int(size.x)):
+		var band := Rect2(rail.position + Vector2.RIGHT * x, Vector2(1, size.y))
+		draw_rect(band, Color.from_hsv(x / size.x, 1.0, 1.0))
+	var needle := Rect2(roundf(rail.position.x + mimic_hue * size.x) - px * 0.5, rail.position.y - px, px, size.y + px * 2)
+	draw_rect(needle.grow(px), GameConfig.MIMIC_INK)
+	if mimic_match >= GameConfig.MIMIC_PERFECT_MATCH:
+		draw_rect(needle.grow(px * 2), GameConfig.COLOR_GOLD.lightened(maxf(0.0, pulse)), false, px)
+	draw_rect(needle, Color.WHITE)
+
+
 func _draw() -> void:
+	if mimic_phase in [MimicPhase.TUNING, MimicPhase.HIDDEN]:
+		_draw_mimic()
+		return
 	# 残影（已移除长激光瞄准线，保持清爽无多余光标指引）
 	for t in _trail:
 		var local_p: Vector2 = t["pos"] - global_position + Vector2(0.0, -float(t["z"]))
@@ -861,6 +1070,11 @@ func _draw() -> void:
 	var hurt_tint := Color(1.0, 0.52, 0.58) if _invuln_timer > 0.85 else Color.WHITE
 	var body_origin := Vector2(0.0, -z_height)
 	draw_set_transform(body_origin, 0.0, _squash)
+
+	if pop_bonus_timer > 0.0:
+		var glow := GameConfig.COLOR_GOLD if pop_bonus_mult == GameConfig.MIMIC_PERFECT_MULT else GameConfig.COLOR_PLAYER_ACCENT
+		glow.a = 0.65 + 0.35 * sin(_anim_time * GameConfig.MIMIC_FLASH_RATE)
+		draw_circle(Vector2.UP * base_r, GameConfig.MIMIC_RING_RADIUS, glow, false, GameConfig.MIMIC_BORDER)
 
 	# 弹簧挂件（严格居中在角色脚底 y=7.0..12.0，跟随跳跃）
 	if get_item_level(GameConfig.ItemType.SPRING_BOOTS) > 0:
