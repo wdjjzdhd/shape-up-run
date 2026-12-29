@@ -16,7 +16,6 @@ signal item_changed(item_type: int, level: int)
 signal weapon_changed(weapon_type: int, level: int)
 signal freeze_wave_requested(world_pos: Vector2, radius: float, duration: float)
 signal barrett_fired(origin: Vector2, dir: Vector2, damage: float, range_len: float, level: int)
-signal pan_swung(origin: Vector2, dir: Vector2, radius: float, damage: float, crit_damage: float, knockback: float, level: int)
 signal mimic_tuning_started(prop: Dictionary)
 signal mimic_locked(tier: int, match_ratio: float, prop: Dictionary)
 signal mimic_exited(reason: String, pos: Vector2, z: float, tier: int)
@@ -62,18 +61,14 @@ var item_cooldown_maxes: Dictionary = {
 var current_weapon: int = GameConfig.WeaponType.NONE
 var weapon_levels: Dictionary = {
 	GameConfig.WeaponType.BARRETT: 0,
-	GameConfig.WeaponType.PAN: 0,
 }
 var weapon_cooldowns: Dictionary = {
 	GameConfig.WeaponType.BARRETT: 0.0,
-	GameConfig.WeaponType.PAN: 0.0,
 }
 var weapon_cooldown_maxes: Dictionary = {
 	GameConfig.WeaponType.BARRETT: GameConfig.BARRETT_COOLDOWN,
-	GameConfig.WeaponType.PAN: GameConfig.PAN_COOLDOWN,
 }
 var _switch_lock_timer: float = 0.0
-var _pan_visual_timer: float = 0.0
 
 var _tune_mouse_x := 0.0
 var _mimic_click := false
@@ -100,7 +95,6 @@ const ITEM_ORDER: Array[int] = [
 ]
 const WEAPON_ORDER: Array[int] = [
 	GameConfig.WeaponType.BARRETT,
-	GameConfig.WeaponType.PAN,
 ]
 
 var _jetpack_timer: float = 0.0
@@ -165,18 +159,14 @@ func reset_for_run(start_pos: Vector2) -> void:
 	current_weapon = GameConfig.WeaponType.NONE
 	weapon_levels = {
 		GameConfig.WeaponType.BARRETT: 0,
-		GameConfig.WeaponType.PAN: 0,
 	}
 	weapon_cooldowns = {
 		GameConfig.WeaponType.BARRETT: 0.0,
-		GameConfig.WeaponType.PAN: 0.0,
 	}
 	weapon_cooldown_maxes = {
 		GameConfig.WeaponType.BARRETT: GameConfig.BARRETT_COOLDOWN,
-		GameConfig.WeaponType.PAN: GameConfig.PAN_COOLDOWN,
 	}
 	_switch_lock_timer = 0.25
-	_pan_visual_timer = 0.0
 	_reset_mimic()
 
 	_jetpack_timer = 0.0
@@ -621,7 +611,6 @@ func get_shape_summary() -> String:
 	var jp := get_item_level(GameConfig.ItemType.JETPACK)
 	var fr := get_item_level(GameConfig.ItemType.FREEZE_BOMB)
 	var br := get_weapon_level(GameConfig.WeaponType.BARRETT)
-	var pn := get_weapon_level(GameConfig.WeaponType.PAN)
 	if sp > 0:
 		parts.append("SPR Lv%d" % sp)
 	if jp > 0:
@@ -630,8 +619,6 @@ func get_shape_summary() -> String:
 		parts.append("ICE Lv%d" % fr)
 	if br > 0:
 		parts.append("SNP Lv%d" % br)
-	if pn > 0:
-		parts.append("PAN Lv%d" % pn)
 	if speed_bonus > 0.0:
 		parts.append("SPD+%d" % int(round(speed_bonus)))
 	return " · ".join(parts)
@@ -715,7 +702,7 @@ func trigger_weapon_fire() -> bool:
 	var lvl := maxi(1, get_weapon_level(current_weapon))
 	match current_weapon:
 		GameConfig.WeaponType.BARRETT:
-			var dmg := GameConfig.BARRETT_DAMAGE + float(lvl - 1) * 35.0
+			var dmg := GameConfig.BARRETT_DAMAGE + float(lvl - 1) * 16.0
 			var max_cd := _compute_weapon_cooldown(current_weapon)
 			weapon_cooldown_maxes[current_weapon] = max_cd
 			weapon_cooldowns[current_weapon] = max_cd
@@ -724,19 +711,6 @@ func trigger_weapon_fire() -> bool:
 			_squash = Vector2(1.30, 0.72)
 			sound_requested.emit("sniper")
 			barrett_fired.emit(global_position + Vector2(0, -14.0), aim_dir, dmg, GameConfig.BARRETT_RANGE, lvl)
-			return true
-		GameConfig.WeaponType.PAN:
-			var dmg := GameConfig.PAN_DAMAGE + float(lvl - 1) * 14.0
-			var crit := GameConfig.PAN_CRIT_DAMAGE + float(lvl - 1) * 20.0
-			var rad := GameConfig.PAN_RANGE + float(lvl - 1) * 14.0
-			var kb := GameConfig.PAN_KNOCKBACK + float(lvl - 1) * 110.0
-			var max_cd := _compute_weapon_cooldown(current_weapon)
-			weapon_cooldown_maxes[current_weapon] = max_cd
-			weapon_cooldowns[current_weapon] = max_cd
-			_pan_visual_timer = 0.16
-			_squash = Vector2(1.24, 0.80)
-			sound_requested.emit("pan")
-			pan_swung.emit(global_position, aim_dir, rad, dmg, crit, kb, lvl)
 			return true
 		_:
 			return false
@@ -773,7 +747,6 @@ func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2, room
 		weapon_cooldowns[wt] = maxf(0.0, float(weapon_cooldowns.get(wt, 0.0)) - delta)
 	_switch_lock_timer = maxf(0.0, _switch_lock_timer - delta)
 	_dash_cooldown = maxf(0.0, _dash_cooldown - delta)
-	_pan_visual_timer = maxf(0.0, _pan_visual_timer - delta)
 	_squash = _squash.lerp(Vector2.ONE, minf(delta * 12.0, 1.0))
 	_recoil_kick = maxf(0.0, _recoil_kick - delta * 46.0)
 
@@ -1018,9 +991,7 @@ func _compute_weapon_cooldown(weapon_type: int) -> float:
 	var lvl := maxi(1, get_weapon_level(weapon_type))
 	match weapon_type:
 		GameConfig.WeaponType.BARRETT:
-			return maxf(1.15, GameConfig.BARRETT_COOLDOWN - float(lvl - 1) * 0.28)
-		GameConfig.WeaponType.PAN:
-			return maxf(0.45, GameConfig.PAN_COOLDOWN - float(lvl - 1) * 0.08)
+			return maxf(1.45, GameConfig.BARRETT_COOLDOWN - float(lvl - 1) * 0.22)
 		_:
 			return 1.0
 
@@ -1211,13 +1182,6 @@ func _draw() -> void:
 		var gun_local := (hand_pos + aim_dir * (20.0 - _recoil_kick)) * _squash
 		if not SpriteAtlas.draw_centered_sprite(self, "res://assets/sprites/weapon_barrett.png", body_origin + gun_local, 1.05, aim_dir.angle(), aim_dir.x < 0.0, Color.WHITE, body_origin, _squash):
 			draw_line(hand_pos, hand_pos + aim_dir * 34.0, Color("#242838"), 7.0)
-	elif current_weapon == GameConfig.WeaponType.PAN:
-		var swing_add := 1.05 if _pan_visual_timer > 0.0 else 0.0
-		var pan_angle := aim_dir.angle() + (swing_add if not _face_left else -swing_add)
-		var pan_dir := Vector2.from_angle(pan_angle)
-		var pan_local := (hand_pos + pan_dir * 20.0) * _squash
-		if not SpriteAtlas.draw_centered_sprite(self, "res://assets/sprites/weapon_pan.png", body_origin + pan_local, 1.25, pan_angle, pan_dir.x < 0.0, Color.WHITE, body_origin, _squash):
-			draw_circle(hand_pos + pan_dir * 24.0, 9.5, Color("#2d3242"))
 
 	# 环绕冰晶（因上一步已恢复变换，跳跃时不再偏移到地面！）
 	var freeze_lvl := get_item_level(GameConfig.ItemType.FREEZE_BOMB)

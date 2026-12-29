@@ -16,7 +16,7 @@ func _run_checks() -> void:
 	var rv := main._room_view
 	var p := main._player
 	assert(not rv.current_layout.has("mimic_props"), "KB CHASM 不应再包含地面刻意 mimic_props")
-	assert(main._hud.weapon_slots.size() == 2, "HUD 武器坞应为 2 格")
+	assert(main._hud.weapon_slots.size() == 1, "HUD 武器坞应为 1 格")
 
 	# 1. 取消自动开门保底验证（进入 B 区跑满 15s 也不自动开门）
 	rv.open_gate(ThemeKbChasm.GATE_ID)

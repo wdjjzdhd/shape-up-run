@@ -399,21 +399,20 @@ func _draw_top_left_cluster(c: Control, font: Font) -> void:
 
 
 # ------------------------------------------------------------------------------
-# 底部左下：超紧凑 2 格武器条（高仅 68px，精简为 BARRETT + FRY PAN）
+# 底部左下：超紧凑单格武器条（高仅 68px，仅保留 BARRETT）
 # ------------------------------------------------------------------------------
 func _draw_weapon_dock(c: Control, font: Font, mouse_pos: Vector2) -> void:
-	var dock := Rect2(14.0, 640.0, 190.0, 68.0)
+	var dock := Rect2(14.0, 640.0, 102.0, 68.0)
 	_draw_arcade_panel(c, dock, GameConfig.COLOR_UI_SURFACE, GameConfig.COLOR_UI_BEVEL_TOP, GameConfig.COLOR_UI_BEVEL_BOT, 3.0, 2.0, GameConfig.COLOR_UI_BEVEL_TOP, false)
 
-	var slot_w := 86.0
+	var slot_w := 90.0
 	var slot_h := 56.0
-	var gap := 6.0
 	var start_x := dock.position.x + 6.0
 	var start_y := dock.position.y + 6.0
 
 	for i in range(weapon_slots.size()):
 		var slot: Dictionary = weapon_slots[i]
-		var srect := Rect2(start_x + float(i) * (slot_w + gap), start_y, slot_w, slot_h)
+		var srect := Rect2(start_x + float(i) * (slot_w + 6.0), start_y, slot_w, slot_h)
 		_draw_weapon_slot_card(c, font, srect, slot, i + 1, srect.has_point(mouse_pos))
 
 
@@ -467,7 +466,7 @@ func _draw_weapon_slot_card(c: Control, font: Font, base_rect: Rect2, slot: Dict
 # 底部中左：超紧凑 3 格逃生道具条 + DASH 细槽（高仅 68px）
 # ------------------------------------------------------------------------------
 func _draw_escape_dock(c: Control, font: Font) -> void:
-	var dock := Rect2(216.0, 640.0, 260.0, 68.0)
+	var dock := Rect2(128.0, 640.0, 260.0, 68.0)
 	_draw_arcade_panel(c, dock, GameConfig.COLOR_UI_SURFACE, GameConfig.COLOR_UI_BEVEL_TOP, GameConfig.COLOR_UI_BEVEL_BOT, 3.0, 2.0, GameConfig.COLOR_UI_BEVEL_TOP, false)
 
 	var slot_w := 78.0
@@ -714,7 +713,7 @@ func _draw_title_screen(c: Control, font: Font, vp: Vector2, mouse_pos: Vector2)
 	_centered_text(c, font, t_pos + Vector2(3.0, 3.0), "SHAPE UP: GHOST RUN", 54, GameConfig.COLOR_UI_INK)
 	_centered_text(c, font, t_pos, "SHAPE UP: GHOST RUN", 54, GameConfig.COLOR_UI_GOLD)
 
-	_centered_text(c, font, Vector2(plaque.get_center().x, plaque.position.y + 186.0), "CHROMA MIMIC · 2 SKILL WEAPONS · 5 GIANT MAPS", 15, GameConfig.COLOR_TEXT_MAIN)
+	_centered_text(c, font, Vector2(plaque.get_center().x, plaque.position.y + 186.0), "CHROMA MIMIC · 1 SNIPER · 5 GIANT MAPS", 15, GameConfig.COLOR_TEXT_MAIN)
 	_centered_text(c, font, Vector2(plaque.get_center().x, plaque.position.y + 216.0), "GHOST MAZE · GIANT TOILET · MECH KEYBOARD · BATHHOUSE · POCKET WATCH", 12, GameConfig.COLOR_TEXT_SUB)
 
 	# 主按钮 PLAY NOW
@@ -735,7 +734,7 @@ func _draw_title_screen(c: Control, font: Font, vp: Vector2, mouse_pos: Vector2)
 	var keys: Array[Dictionary] = [
 		{"k": "WASD", "v": "MOVE", "c": GameConfig.COLOR_UI_GOLD},
 		{"k": "LMB", "v": "FIRE", "c": GameConfig.COLOR_UI_CRIMSON},
-		{"k": "1-2", "v": "WEAPONS", "c": GameConfig.COLOR_BARRETT},
+		{"k": "1", "v": "BARRETT", "c": GameConfig.COLOR_BARRETT},
 		{"k": "SPACE", "v": "ESCAPE", "c": GameConfig.COLOR_UI_CYAN},
 		{"k": "Q/E", "v": "CYCLE", "c": GameConfig.COLOR_UI_GOLD},
 		{"k": "RMB", "v": "DASH/BLEND", "c": GameConfig.COLOR_UI_CYAN},
@@ -792,7 +791,7 @@ func _draw_outcome_modal(c: Control, font: Font, vp: Vector2, mouse_pos: Vector2
 	var l_chips := shape_summary if is_victory else keep_summary
 	_draw_choice_card(c, font, keep_r, l_title, l_sub, "[E]", "BEST KEEP: R%d" % best_room_inherit, l_chips, GameConfig.COLOR_UI_GOLD, GameConfig.COLOR_UI_GOLD_TOP, GameConfig.COLOR_UI_GOLD_BOT, l_btn, hover_left, not can_left)
 
-	var r_chips := "PURE RANKED · BARRETT/PAN RESET · SPRING Lv1"
+	var r_chips := "PURE RANKED · BARRETT RESET · SPRING Lv1"
 	_draw_choice_card(c, font, reset_r, "PURE RESTART", "FRESH RUN · NO CARRYOVER", "[R]", "BEST PURE: R%d" % best_room_pure, r_chips, GameConfig.COLOR_UI_CYAN, GameConfig.COLOR_UI_CYAN_TOP, GameConfig.COLOR_UI_CYAN_BOT, "PURE RESTART [R]", hover_right, false)
 
 	var guard_txt := ("SELECT MODE (%.2fs GUARD)" % _panel_lock_timer) if _panel_lock_timer > 0.0 else "CLICK A CARD OR PRESS [E / R / ENTER]"

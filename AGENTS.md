@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 冷树 / 新增脚本 / 改动 `class_name` 或资产 | 追加 `-Import` | 退出码 `0`；输入未变且已成功导入时可复用缓存 |
 | 任意代码改动（兜底） | `-Mode headless` | 60 帧 `--verbose` 零 `ERROR:` / `SCRIPT ERROR:` / `WARNING:` |
-| 武器 / 敌人 / 基础数值 | `-Mode logic` | 出现 `SMOKE_2_WEAPONS_AND_ARCADE_UI_OK`（空场测试，不可替代地形/拟态专测） |
+| 武器 / 敌人 / 基础数值 | `-Mode logic` | 出现 `SMOKE_SINGLE_GUN_AND_ARCADE_UI_OK`（空场测试，不可替代地形/拟态专测） |
 | 非平面地图 / 物理 / 闸门 / 门锁 | `-Mode kb` | 出现 `SMOKE_KB_CHASM_E2E_OK`（含超时仍锁、达标开门、空中不触门） |
 | 融墙拟态 / 冲刺 / 搜寻 AI | `-Mode mimic` | 出现 `SMOKE_WALL_MIMIC_E2E_OK` |
 | UI / 地图 / 精灵渲染 / 锚点 | `-Mode capture` | 非无头 GL 抓图至当前 `res://.scratch/` 退出码 `0`，实看成图无重叠/错位/遮挡 |

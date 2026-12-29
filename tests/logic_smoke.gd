@@ -1,6 +1,6 @@
 extends SceneTree
 
-## 核心双武器与街机 HUD 回归烟测（空场测试，不可替代地形与拟态专测）。
+## 单武器（BARRETT）低伤高难度与街机 HUD 回归烟测（空场测试，不可替代地形与拟态专测）。
 
 func _init() -> void:
 	call_deferred("_run_checks")
@@ -16,31 +16,36 @@ func _run_checks() -> void:
 	main._room_view.obstacles.clear()
 	main._room_view.physics.bind_layout({}, {})
 
-	# 1. 验证仅保留 2 把核心武器（BARRETT / PAN），且均可升至 Lv5
-	for wt in [GameConfig.WeaponType.BARRETT, GameConfig.WeaponType.PAN]:
-		for _i in range(5):
-			main._player.grant_weapon(wt, true)
-		assert(main._player.get_weapon_level(wt) == 5, "武器未能升到 Lv5")
+	# 1. 验证仅保留 1 把核心武器（BARRETT），且可升至 Lv5
+	assert(main._player.WEAPON_ORDER.size() == 1 and main._player.WEAPON_ORDER[0] == GameConfig.WeaponType.BARRETT, "仅应保留 BARRETT 一把枪")
+	for _i in range(5):
+		main._player.grant_weapon(GameConfig.WeaponType.BARRETT, true)
+	assert(main._player.get_weapon_level(GameConfig.WeaponType.BARRETT) == 5, "巴雷特未能升到 Lv5")
 
-	# 2. 平底锅 Lv3+ 挥拍应发射月牙震荡波
-	main._projectiles.clear_all()
-	main._player.switch_weapon(GameConfig.WeaponType.PAN)
-	main._player.set_weapon_cooldown(GameConfig.WeaponType.PAN, 0.0)
-	assert(main._player.trigger_weapon_fire(), "平底锅未能挥拍")
-	assert(main._projectiles.waves.size() == 1, "Lv3+ 平底锅应发射月牙震荡波")
-
-	# 3. 巴雷特 Lv5 三轨齐射 + Lv3 殉爆，且死亡鬼立刻隐藏并下帧释放
+	# 2. 低伤高难度验证：Lv1 巴雷特不能一枪秒杀 Lv1 怨鬼（需 2~3 枪或配合破壳 2x / 地形杀）
 	main._clear_ghosts()
 	main._player.global_position = Vector2(400, 500)
 	main._player.aim_dir = Vector2.RIGHT
+	main._player.weapon_levels[GameConfig.WeaponType.BARRETT] = 1
+	main._player.set_weapon_cooldown(GameConfig.WeaponType.BARRETT, 0.0)
+	var tough_wraith := main._create_ghost_instance(Vector2(700, 500), GameConfig.GhostType.WRAITH, false, 0.0, 0.0)
+	var hp0 := tough_wraith.hp
+	assert(main._player.trigger_weapon_fire(), "Lv1 巴雷特未能开火")
+	assert(not tough_wraith.is_dead, "降伤提难后 Lv1 巴雷特不应一枪秒杀 Lv1 怨鬼")
+	assert(is_equal_approx(hp0 - tough_wraith.hp, GameConfig.BARRETT_DAMAGE), "Lv1 伤害应匹配配置 %.1f，实际扣 %.1f" % [GameConfig.BARRETT_DAMAGE, hp0 - tough_wraith.hp])
+	assert(GameConfig.BARRETT_DAMAGE < GameConfig.GHOST_BASE_HP * 0.5, "基础单发伤害应低于普通鬼半血")
+
+	# 3. Lv5 巴雷特三轨齐射 + Lv3 殉爆，且死亡鬼立刻隐藏并下帧释放
+	for _i in range(5):
+		main._player.grant_weapon(GameConfig.WeaponType.BARRETT, true)
+	main._clear_ghosts()
 	var target_a := main._create_ghost_instance(Vector2(700, 500), GameConfig.GhostType.WRAITH, false, 0.0, 0.0)
 	var target_b := main._create_ghost_instance(Vector2(735, 500), GameConfig.GhostType.BRUTE, false, 0.0, 0.0)
 	target_a.hp = 10.0
 	var b_hp0 := target_b.hp
-	main._player.switch_weapon(GameConfig.WeaponType.BARRETT)
 	main._player.set_weapon_cooldown(GameConfig.WeaponType.BARRETT, 0.0)
-	assert(main._player.trigger_weapon_fire(), "巴雷特未能齐射")
-	assert(target_a.is_dead and target_b.hp < b_hp0 - 150.0, "Lv5 巴雷特应击杀并殉爆重创盾鬼")
+	assert(main._player.trigger_weapon_fire(), "Lv5 巴雷特未能齐射")
+	assert(target_a.is_dead and target_b.hp < b_hp0, "Lv5 巴雷特应击杀并殉爆伤及盾鬼")
 	assert(not target_a.visible, "死亡女鬼应立即隐藏避免残留血条")
 	await process_frame
 	assert(not is_instance_valid(target_a), "死亡女鬼节点应在下一帧被释放")
@@ -54,12 +59,11 @@ func _run_checks() -> void:
 	wraith.update_ghost(0.016, main._player, GameConfig.ROOM_RECT, main._room_view.obstacles, 5)
 	assert(wraith._charges_left == 2, "Lv3+ 怨鬼蓄力时应为二连扑击")
 
-	# 5. HUD 双格武器栏与三格道具栏同步，且包含真实像素图标路径
+	# 5. HUD 单格武器栏与三格道具栏同步，且包含真实像素图标路径
 	main._sync_hud_state()
-	assert(main._hud.weapon_slots.size() == 2 and main._hud.item_slots.size() == 3, "HUD 武器2格/道具3格未同步")
-	for slot in main._hud.weapon_slots:
-		var ip := str(slot.get("icon_path", ""))
-		assert(not ip.is_empty() and ResourceLoader.exists(ip), "武器图标资源缺失: " + ip)
+	assert(main._hud.weapon_slots.size() == 1 and main._hud.item_slots.size() == 3, "HUD 武器1格/道具3格未同步")
+	var ip := str(main._hud.weapon_slots[0].get("icon_path", ""))
+	assert(not ip.is_empty() and ResourceLoader.exists(ip), "武器图标资源缺失: " + ip)
 
 	# 6. 验证 Title / Playing / Victory / GameOver 四种界面模式重绘无报错
 	for m in [
@@ -70,10 +74,10 @@ func _run_checks() -> void:
 	]:
 		main._hud.mode = m
 		main._hud.can_keep_loadout = true
-		main._hud.keep_summary = "BARRETT Lv5 · FRY PAN Lv5 · SPRING Lv2"
-		main._hud.shape_summary = "BARRETT Lv5 · FRY PAN Lv5"
+		main._hud.keep_summary = "BARRETT Lv5 · SPRING Lv2"
+		main._hud.shape_summary = "BARRETT Lv5"
 		main._hud.update_hud(0.016)
 		await process_frame
 
-	print("SMOKE_2_WEAPONS_AND_ARCADE_UI_OK weapons=2 pan_wave=1 wraith_combo=2 hud=2+3")
+	print("SMOKE_SINGLE_GUN_AND_ARCADE_UI_OK weapons=1 dmg=%.0f ghost_hp=%.0f wraith_combo=2 hud=1+3" % [GameConfig.BARRETT_DAMAGE, GameConfig.GHOST_BASE_HP])
 	quit(0)

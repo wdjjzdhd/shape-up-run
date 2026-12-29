@@ -48,11 +48,10 @@ enum ItemType {
 	FREEZE_BOMB,
 }
 
-# 主动反击武器类型常量（鼠标左键，精简为双核心技巧武器：巴雷特 + 平底锅）
+# 主动反击武器类型常量（精简为单核心技巧武器：巴雷特重狙）
 enum WeaponType {
 	NONE,
 	BARRETT,
-	PAN,
 }
 
 # 门类型常量（边跑边撞选房）
@@ -61,31 +60,22 @@ enum DoorType {
 	JETPACK,
 	FREEZE,
 	BARRETT,
-	PAN,
 	TREASURE,
 	MYSTERY,
 	REST,
 }
 
-# 反击武器数值与质变参数（Lv3 / Lv5 触发机制质变！）
+# 反击武器数值与质变参数（低基础伤 + 长冷却，逼出融墙伏击与地形杀！）
 const WEAPON_SWITCH_DELAY := 0.16 # 切换武器时的极短防误连硬直
-const BARRETT_COOLDOWN := 2.45
-const BARRETT_DAMAGE := 120.0
-const BARRETT_ARMOR_PIERCE_MULT := 1.45 # 对重装盾鬼破甲暴击倍率
+const BARRETT_COOLDOWN := 2.75
+const BARRETT_DAMAGE := 52.0
+const BARRETT_ARMOR_PIERCE_MULT := 1.25 # 对重装盾鬼破甲倍率
 const BARRETT_RECOIL := 640.0
 const BARRETT_RANGE := 3400.0
 const BARRETT_BEAM_HALF_WIDTH := 20.0
-const BARRETT_LV3_BLAST_RADIUS := 115.0
-const BARRETT_LV3_BLAST_DAMAGE := 58.0
-
-const PAN_COOLDOWN := 0.85
-const PAN_DAMAGE := 44.0
-const PAN_CRIT_DAMAGE := 80.0 # 拍中扑击/蓄力鬼暴击
-const PAN_RANGE := 134.0
-const PAN_ARC_COS := 0.15 # 约 162° 大扇形拍面
-const PAN_KNOCKBACK := 940.0
-const PAN_SLAM_DAMAGE := 72.0 # 撞墙或撞其他鬼的连环爆炸伤害
-const PAN_LV5_SLAM_AOE := 125.0
+const BARRETT_LV3_BLAST_RADIUS := 96.0
+const BARRETT_LV3_BLAST_DAMAGE := 32.0
+const WALL_SLAM_DAMAGE := 52.0 # 击退撞墙或连环撞鬼伤害
 
 # 变色果冻拟态附着与调色参数（Phase 1 冻结契约）
 const MIMIC_HUE_OFFSET_MIN := 0.28
@@ -135,9 +125,9 @@ enum GhostType {
 	SPLITTER, # 柠檬分裂小鬼：移速快血薄，常规击杀分裂成 2 只迷你鬼
 }
 
-# 多女鬼基础参数（整体略微强化压迫感）
-const GHOST_BASE_HP := 104.0
-const GHOST_HP_PER_LEVEL := 26.0
+# 多女鬼基础参数（整体强化压迫感，鼓励融墙与地形杀）
+const GHOST_BASE_HP := 128.0
+const GHOST_HP_PER_LEVEL := 34.0
 const GHOST_MAX_COUNT := 6
 const GHOST_FLEE_SPEED_MULT := 0.90
 const GHOST_SLAM_MIN_SPEED := 360.0
@@ -148,7 +138,6 @@ const BLINKER_LAND_WAVE_RADIUS := 92.0
 const BRUTE_MUD_INTERVAL := 2.05
 const BRUTE_MUD_SIZE := Vector2(126.0, 82.0)
 const BRUTE_MUD_LIFE := 6.0
-const BRUTE_PAN_RESIST := 0.55
 
 # 主动道具数值
 const SPRING_COOLDOWN := 2.4
@@ -177,11 +166,11 @@ const DOOR_WIDTH := 196.0
 const DOOR_HEIGHT := 84.0
 const DOOR_TRIGGER_DEPTH := 56.0
 
-# 女鬼追逐与进化参数（小幅上调压迫感，配合 5 把武器与质变成长）
+# 女鬼追逐与进化参数（上调移速与血量压迫感）
 const GHOST_BASE_RADIUS := 24.0
-const GHOST_BASE_SPEED := 166.0
-const GHOST_SPEED_PER_ROOM := 13.5
-const GHOST_MAX_BASE_SPEED := 348.0
+const GHOST_BASE_SPEED := 180.0
+const GHOST_SPEED_PER_ROOM := 15.0
+const GHOST_MAX_BASE_SPEED := 368.0
 const GHOST_CHARGE_MIN_DIST := 190.0
 const GHOST_CHARGE_MAX_DIST := 560.0
 const GHOST_CHARGE_COOLDOWN := 3.35
@@ -226,7 +215,6 @@ const COLOR_SPRING := Color("#ffaa2b")
 const COLOR_JETPACK := Color("#28e5ff")
 const COLOR_FREEZE := Color("#7ce8ff")
 const COLOR_BARRETT := Color("#ff6b35")
-const COLOR_PAN := Color("#f4a261")
 const COLOR_GOLD := Color("#ffe033")
 const COLOR_GHOST_FLEE := Color("#6b8cff")
 const COLOR_OBSTACLE_TOP := Color("#545b86")
@@ -266,7 +254,6 @@ const COLOR_UI_CRIMSON_TOP := Color("#ffb2bb")
 const COLOR_UI_CRIMSON_BOT := Color("#910032")
 
 const COLOR_UI_BARRETT_BOT := Color("#832600")
-const COLOR_UI_PAN_BOT := Color("#6f3800")
 const COLOR_UI_SPRING_BOT := Color("#8b5300")
 const COLOR_UI_JET_BOT := Color("#006d80")
 const COLOR_UI_FREEZE_BOT := Color("#1a6d8a")
@@ -301,8 +288,6 @@ static func get_weapon_name(weapon: int) -> String:
 	match weapon:
 		WeaponType.BARRETT:
 			return "BARRETT"
-		WeaponType.PAN:
-			return "FRY PAN"
 		_:
 			return "EMPTY"
 
@@ -311,25 +296,16 @@ static func get_weapon_color(weapon: int) -> Color:
 	match weapon:
 		WeaponType.BARRETT:
 			return COLOR_BARRETT
-		WeaponType.PAN:
-			return COLOR_PAN
 		_:
 			return COLOR_TEXT_SUB
 
 
 static func get_weapon_evo_label(weapon: int, level: int) -> String:
-	if level == 3:
-		match weapon:
-			WeaponType.BARRETT:
-				return "EVO: BLAST PIERCE!"
-			WeaponType.PAN:
-				return "EVO: SHOCKWAVE PAN!"
-	elif level == 5:
-		match weapon:
-			WeaponType.BARRETT:
-				return "MAX: TRIPLE RAIL!"
-			WeaponType.PAN:
-				return "MAX: HOMERUN NUKE!"
+	if weapon == WeaponType.BARRETT:
+		if level == 3:
+			return "EVO: BLAST PIERCE!"
+		elif level == 5:
+			return "MAX: TRIPLE RAIL!"
 	return ""
 
 
@@ -386,13 +362,6 @@ static func get_door_meta(door_type: int) -> Dictionary:
 				"sub": "SNIPER +1",
 				"icon": "SNIPER",
 				"color": COLOR_BARRETT,
-			}
-		DoorType.PAN:
-			return {
-				"label": "FRY PAN",
-				"sub": "SLAM +1",
-				"icon": "PAN",
-				"color": COLOR_PAN,
 			}
 		DoorType.TREASURE:
 			return {

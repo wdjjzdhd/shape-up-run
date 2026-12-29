@@ -1,7 +1,7 @@
 class_name MainGame
 extends Node2D
 
-## 主游戏循环控制器：协调开放大地图 Camera2D、多女鬼群、双槽反击武器、撞墙连环爆与边跑边撞选房。
+## 主游戏循环控制器：协调开放大地图 Camera2D、多女鬼群、巴雷特重狙反击、撞墙连环爆与边跑边撞选房。
 
 enum RunState {
 	TITLE,
@@ -28,7 +28,6 @@ var _spike_cooldown: float = 0.0
 var _room_view: RoomView
 var _player: PlayerEntity
 var _ghosts: Array[GhostEntity] = []
-var _projectiles: ProjectilesLayer
 var _fx: FxLayer
 var _hud: HudOverlay
 var _sfx: SfxSynth
@@ -51,9 +50,6 @@ func _build_scene_nodes() -> void:
 	_player = PlayerEntity.new()
 	add_child(_player)
 
-	_projectiles = ProjectilesLayer.new()
-	add_child(_projectiles)
-
 	_fx = FxLayer.new()
 	add_child(_fx)
 
@@ -74,7 +70,6 @@ func _build_scene_nodes() -> void:
 	_player.weapon_changed.connect(_on_player_weapon_changed)
 	_player.freeze_wave_requested.connect(_on_freeze_wave_requested)
 	_player.barrett_fired.connect(_on_barrett_fired)
-	_player.pan_swung.connect(_on_pan_swung)
 	_player.mimic_tuning_started.connect(_on_mimic_tuning_started)
 	_player.mimic_locked.connect(_on_mimic_locked)
 	_player.mimic_exited.connect(_on_mimic_exited)
@@ -83,8 +78,6 @@ func _build_scene_nodes() -> void:
 	_player.sound_requested.connect(_on_sound_requested)
 	_player.fell_in_pit.connect(_on_player_fell_in_pit)
 	_player.died.connect(_on_player_died)
-
-	_projectiles.wave_hit_ghost.connect(_on_wave_hit_ghost)
 
 	_hud.start_requested.connect(_on_start_requested)
 	_hud.restart_requested.connect(_on_restart_requested)
@@ -103,9 +96,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_1:
 				if _player.switch_weapon(GameConfig.WeaponType.BARRETT):
 					_show_switch_feedback(GameConfig.get_weapon_name(GameConfig.WeaponType.BARRETT), GameConfig.COLOR_BARRETT)
-			KEY_2:
-				if _player.switch_weapon(GameConfig.WeaponType.PAN):
-					_show_switch_feedback(GameConfig.get_weapon_name(GameConfig.WeaponType.PAN), GameConfig.COLOR_PAN)
 			KEY_Q:
 				if _player.cycle_item(-1):
 					_show_switch_feedback(GameConfig.get_item_name(_player.current_item), GameConfig.get_item_color(_player.current_item))
@@ -208,7 +198,7 @@ func _setup_title_preview() -> void:
 	_kills_total = 0
 	var first_doors: Array[int] = [
 		GameConfig.DoorType.BARRETT,
-		GameConfig.DoorType.PAN,
+		GameConfig.DoorType.SPRING,
 		GameConfig.DoorType.MYSTERY,
 	]
 	_room_view.generate_room(1, "normal", first_doors, false)
@@ -259,7 +249,6 @@ func _start_new_run(keep_weapons: bool = false) -> void:
 	_victory_reached = false
 	_is_inherit_run = keep_weapons and not _saved_loadout.is_empty()
 	_fx.clear_all()
-	_projectiles.clear_all()
 
 	var doors := _roll_door_choices(1)
 	_room_view.generate_room(1, "normal", doors, false)
@@ -347,7 +336,6 @@ func _process(delta: float) -> void:
 
 	_player.set_env_state(_room_view.sample_env_force(_player.global_position, true), _room_view.is_point_slippery(_player.global_position))
 	_player.update_player(dt, _room_view.obstacles, _room_view.room_rect, _room_view)
-	_projectiles.update_projectiles(world_dt, _room_view.room_rect, _room_view.obstacles, _ghosts, _room_view.physics)
 	for g in _ghosts:
 		if is_instance_valid(g) and not g.is_dead:
 			g.set_env_state(_room_view.sample_env_force(g.global_position, false), _room_view.is_point_slippery(g.global_position))
@@ -384,13 +372,13 @@ func _check_ghost_vs_ghost_slam() -> void:
 				a.apply_knockback(Vector2.ZERO, false)
 				b.apply_knockback((b.global_position - a.global_position).normalized() * 520.0, false)
 				_sfx.play("wall_slam")
-				_fx.spawn_ring(hit_p, 110.0, GameConfig.COLOR_PAN, 0.36)
+				_fx.spawn_ring(hit_p, 110.0, GameConfig.COLOR_GOLD, 0.36)
 				_fx.spawn_burst(hit_p, GameConfig.COLOR_GOLD, 18, 280.0)
 				_fx.spawn_text(hit_p + Vector2(0, -34), "CHAIN BOOM!", GameConfig.COLOR_GOLD)
 				_shake_strength = maxf(_shake_strength, 14.0)
 				_hitstop_timer = 0.06
-				a.take_damage(GameConfig.PAN_SLAM_DAMAGE, "CHAIN BOOM!")
-				b.take_damage(GameConfig.PAN_SLAM_DAMAGE, "CHAIN BOOM!")
+				a.take_damage(GameConfig.WALL_SLAM_DAMAGE, "CHAIN BOOM!")
+				b.take_damage(GameConfig.WALL_SLAM_DAMAGE, "CHAIN BOOM!")
 				break
 
 
@@ -541,8 +529,6 @@ func _apply_door_transition(door_type: int) -> void:
 			banner = "SHAPE UP! FREEZE Lv%d" % _player.get_item_level(GameConfig.ItemType.FREEZE_BOMB)
 		GameConfig.DoorType.BARRETT:
 			banner = _grant_weapon_door(GameConfig.WeaponType.BARRETT)
-		GameConfig.DoorType.PAN:
-			banner = _grant_weapon_door(GameConfig.WeaponType.PAN)
 		GameConfig.DoorType.TREASURE:
 			archetype = "treasure"
 			extra_danger = true
@@ -571,9 +557,9 @@ func _apply_door_transition(door_type: int) -> void:
 				extra_danger = true
 				enraged = true
 				extra_ghost_speed = 32.0
-				_player.grant_weapon(GameConfig.WeaponType.PAN, true)
+				_player.reset_cooldowns()
 				_ghost_level += 1
-				banner = "CURSE! GHOSTS +EVO · FRY PAN UP!"
+				banner = "CURSE! GHOSTS +EVO · COOLDOWNS RESET!"
 
 	if _room_number % 2 == 0:
 		_ghost_level += 1
@@ -586,7 +572,6 @@ func _apply_door_transition(door_type: int) -> void:
 		banner = "ENDLESS MODE UNLOCKED!"
 		banner_col = GameConfig.COLOR_GHOST_BLINKER
 
-	_projectiles.clear_all()
 	var next_doors := _roll_door_choices(_room_number)
 	_room_view.generate_room(_room_number, archetype, next_doors, extra_danger)
 
@@ -629,12 +614,6 @@ func _grant_weapon_door(weapon_type: int) -> String:
 
 
 func _roll_door_choices(current_room: int) -> Array[int]:
-	var weapon_pool: Array[int] = [
-		GameConfig.DoorType.BARRETT,
-		GameConfig.DoorType.PAN,
-	]
-	weapon_pool.shuffle()
-
 	var other_pool: Array[int] = [
 		GameConfig.DoorType.SPRING,
 		GameConfig.DoorType.JETPACK,
@@ -647,10 +626,10 @@ func _roll_door_choices(current_room: int) -> Array[int]:
 		other_pool.append(GameConfig.DoorType.REST)
 	other_pool.shuffle()
 
-	# 保底至少 1 扇反击武器门，并允许同时刷出第 2 扇武器门提升 Build 成长速度
-	var out: Array[int] = [weapon_pool[0]]
-	if randf() < 0.45:
-		out.append(weapon_pool[1])
+	# 单枪提难度：每房仅 60% 概率刷 1 扇巴雷特门，避免过早满级无双
+	var out: Array[int] = []
+	if randf() < 0.60:
+		out.append(GameConfig.DoorType.BARRETT)
 	var target_count := 3
 	for d in other_pool:
 		if out.size() >= target_count:
@@ -700,19 +679,6 @@ func _sync_hud_state() -> void:
 			"bevel_bot": GameConfig.COLOR_UI_BARRETT_BOT,
 			"icon_path": "res://assets/sprites/weapon_barrett.png",
 			"icon_scale": 2.0,
-		},
-		{
-			"label": "2 FRY PAN",
-			"short": "FRY PAN",
-			"key": "2",
-			"level": _player.get_weapon_level(GameConfig.WeaponType.PAN),
-			"active": _player.current_weapon == GameConfig.WeaponType.PAN,
-			"cd_ratio": _player.get_weapon_cooldown_ratio(GameConfig.WeaponType.PAN),
-			"cd_left": float(_player.weapon_cooldowns[GameConfig.WeaponType.PAN]),
-			"color": GameConfig.COLOR_PAN,
-			"bevel_bot": GameConfig.COLOR_UI_PAN_BOT,
-			"icon_path": "res://assets/sprites/weapon_pan.png",
-			"icon_scale": 2.1,
 		},
 	]
 	_hud.item_slots = [
@@ -832,54 +798,6 @@ func _on_barrett_fired(origin: Vector2, dir: Vector2, damage: float, range_len: 
 		_hud.show_banner("COLLATERAL! %dx BARRETT PIERCE!" % total_hits, GameConfig.COLOR_GOLD, 2.1)
 
 
-func _on_pan_swung(origin: Vector2, dir: Vector2, radius: float, damage: float, crit_damage: float, knockback: float, level: int) -> void:
-	var ambush_mult := _player.consume_pop_bonus()
-	if ambush_mult > 1.01:
-		_fx.spawn_text(origin + Vector2(0, -48), "AMBUSH x%.1f!" % ambush_mult, GameConfig.COLOR_GOLD, 1.1)
-	damage *= ambush_mult
-	crit_damage *= ambush_mult
-	if ambush_mult > 1.01:
-		knockback *= 1.35
-	_fx.spawn_arc_slash(origin, dir, radius, GameConfig.COLOR_PAN, 0.22)
-	# Lv3 质变：月牙震荡锅（挥拍发射中程冲击波）
-	if level >= 3:
-		_projectiles.spawn_wave(origin + dir.normalized() * 24.0, dir, damage * 0.82)
-
-	var hit_any := false
-	for g in _ghosts:
-		if not is_instance_valid(g) or g.is_dead:
-			continue
-		var to_g := g.global_position - origin
-		var dist := to_g.length()
-		if dist > radius + g.get_radius():
-			continue
-		var g_dir := to_g.normalized() if dist > 0.1 else dir
-		if g_dir.dot(dir.normalized()) < GameConfig.PAN_ARC_COS:
-			continue
-		hit_any = true
-		var is_crit := g.is_charge_vulnerable()
-		var is_brute := g.ghost_type == GameConfig.GhostType.BRUTE
-		var dmg := crit_damage if is_crit else damage
-		if is_brute:
-			dmg *= GameConfig.BRUTE_PAN_RESIST
-		g.apply_knockback(g_dir * knockback, true)
-		_fx.spawn_burst(g.global_position, GameConfig.COLOR_GOLD if is_crit else GameConfig.COLOR_PAN, 14, 240.0)
-		var label := "RESIST!" if is_brute else ("CRIT PARRY!" if is_crit else "SMASH!")
-		_fx.spawn_text(g.global_position + Vector2(0, -34), label, GameConfig.COLOR_GOLD if is_crit else GameConfig.COLOR_PAN)
-		g.take_damage(dmg, "HOMERUN!", false)
-	if hit_any:
-		_shake_strength = maxf(_shake_strength, 10.0)
-		_hitstop_timer = 0.04
-
-
-func _on_wave_hit_ghost(ghost: GhostEntity, pos: Vector2, dir: Vector2, damage: float) -> void:
-	if not is_instance_valid(ghost) or ghost.is_dead:
-		return
-	ghost.apply_knockback(dir.normalized() * 480.0, true)
-	_fx.spawn_burst(pos, GameConfig.COLOR_GOLD, 8, 170.0)
-	ghost.take_damage(damage, "WAVE KO!", false)
-
-
 func _trigger_aoe_blast(pos: Vector2, radius: float, damage: float, color: Color, kill_reason: String) -> void:
 	_fx.spawn_ring(pos, radius, color, 0.42)
 	_fx.spawn_burst(pos, color, 18, 280.0)
@@ -897,13 +815,10 @@ func _trigger_aoe_blast(pos: Vector2, radius: float, damage: float, color: Color
 
 func _on_ghost_wall_slammed(_ghost: GhostEntity, pos: Vector2) -> void:
 	_sfx.play("wall_slam")
-	_fx.spawn_ring(pos, 92.0, GameConfig.COLOR_PAN, 0.34)
+	_fx.spawn_ring(pos, 92.0, GameConfig.COLOR_GOLD, 0.34)
 	_fx.spawn_burst(pos, GameConfig.COLOR_GOLD, 14, 250.0)
 	_fx.spawn_text(pos + Vector2(0, -30), "WALL SLAM!", GameConfig.COLOR_GOLD)
 	_shake_strength = maxf(_shake_strength, 10.5)
-	# 平底锅 Lv5 质变：撞墙引发全垒打连锁核爆波！
-	if _player.get_weapon_level(GameConfig.WeaponType.PAN) >= 5:
-		_trigger_aoe_blast(pos, GameConfig.PAN_LV5_SLAM_AOE, 56.0, GameConfig.COLOR_GOLD, "NUKE SLAM!")
 
 
 func _on_ghost_blink_performed(pos: Vector2) -> void:
@@ -1048,7 +963,7 @@ func _on_mimic_locked(tier: int, _match_ratio: float, _prop: Dictionary) -> void
 func _on_mimic_exited(reason: String, pos: Vector2, _z: float, tier: int) -> void:
 	if reason == "pop_out":
 		var col := GameConfig.COLOR_GOLD if tier == 1 else GameConfig.COLOR_UI_CYAN
-		_sfx.play("pan")
+		_sfx.play("wall_slam")
 		_fx.spawn_ring(pos, GameConfig.MIMIC_POP_WAVE_RADIUS, col, 0.32)
 		_fx.spawn_burst(pos, col, 14, 240.0)
 		_fx.spawn_text(pos + Vector2(0, -42), "POP-OUT! 2x" if tier == 1 else "POP-OUT!", col, 1.05)

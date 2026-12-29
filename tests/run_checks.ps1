@@ -69,7 +69,7 @@ if ($Mode -in @("headless", "all")) {
 	Invoke-GodotCheck -Label "HEADLESS_60F" -GodotArgs @("--headless", "--path", ".", "--verbose", "--quit-after", "60") -ZeroWarnings
 }
 if ($Mode -in @("logic", "all")) {
-	Invoke-GodotCheck -Label "LOGIC_SMOKE" -GodotArgs @("--headless", "--path", ".", "-s", "res://tests/logic_smoke.gd", "--quit-after", "120") -MustMatch "SMOKE_2_WEAPONS_AND_ARCADE_UI_OK"
+	Invoke-GodotCheck -Label "LOGIC_SMOKE" -GodotArgs @("--headless", "--path", ".", "-s", "res://tests/logic_smoke.gd", "--quit-after", "120") -MustMatch "SMOKE_SINGLE_GUN_AND_ARCADE_UI_OK"
 }
 if ($Mode -in @("kb", "all")) {
 	Invoke-GodotCheck -Label "KB_CHASM_E2E" -GodotArgs @("--headless", "--path", ".", "-s", "res://tests/kb_chasm_e2e_smoke.gd", "--quit-after", "120") -MustMatch "SMOKE_KB_CHASM_E2E_OK"

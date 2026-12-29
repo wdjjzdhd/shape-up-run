@@ -1,11 +1,10 @@
 class_name FxLayer
 extends Node2D
 
-## 轻量程序特效层：扩散波纹、巴雷特穿透弹道、平底锅挥拍弧光、爆发粒子与浮动短提示。
+## 轻量程序特效层：扩散波纹、巴雷特穿透弹道、爆发粒子与浮动短提示。
 
 var _rings: Array[Dictionary] = []
 var _beams: Array[Dictionary] = []
-var _arcs: Array[Dictionary] = []
 var _particles: Array[Dictionary] = []
 var _float_texts: Array[Dictionary] = []
 var _font: Font
@@ -31,17 +30,6 @@ func spawn_beam(start_pos: Vector2, end_pos: Vector2, width: float, color: Color
 		"start": start_pos,
 		"end": end_pos,
 		"width": width,
-		"color": color,
-		"life": 1.0,
-		"dur": duration,
-	})
-
-
-func spawn_arc_slash(pos: Vector2, dir: Vector2, radius: float, color: Color, duration: float = 0.20) -> void:
-	_arcs.append({
-		"pos": pos,
-		"angle": dir.angle(),
-		"radius": radius,
 		"color": color,
 		"life": 1.0,
 		"dur": duration,
@@ -74,7 +62,6 @@ func spawn_text(pos: Vector2, text: String, color: Color, duration: float = 1.15
 func clear_all() -> void:
 	_rings.clear()
 	_beams.clear()
-	_arcs.clear()
 	_particles.clear()
 	_float_texts.clear()
 	queue_redraw()
@@ -92,12 +79,6 @@ func update_fx(delta: float) -> void:
 		b["life"] = float(b["life"]) - delta / float(b["dur"])
 		if float(b["life"]) <= 0.0:
 			_beams.remove_at(i)
-
-	for i in range(_arcs.size() - 1, -1, -1):
-		var a: Dictionary = _arcs[i]
-		a["life"] = float(a["life"]) - delta / float(a["dur"])
-		if float(a["life"]) <= 0.0:
-			_arcs.remove_at(i)
 
 	for i in range(_particles.size() - 1, -1, -1):
 		var p: Dictionary = _particles[i]
@@ -132,13 +113,6 @@ func _draw() -> void:
 		col.a = life * 0.88
 		draw_line(b["start"] as Vector2, b["end"] as Vector2, col, float(b["width"]) * life)
 		draw_line(b["start"] as Vector2, b["end"] as Vector2, Color(1, 1, 1, life), float(b["width"]) * 0.42 * life)
-
-	for a in _arcs:
-		var life: float = float(a["life"])
-		var ang: float = float(a["angle"])
-		var col: Color = a["color"]
-		col.a = life * 0.90
-		draw_arc(a["pos"] as Vector2, float(a["radius"]) * (0.9 + (1.0 - life) * 0.16), ang - 1.35, ang + 1.35, 22, col, 14.0 * life + 2.0)
 
 	for p in _particles:
 		var life: float = float(p["life"])

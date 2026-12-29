@@ -181,7 +181,7 @@ func generate_room(number: int, archetype: String, next_door_types: Array[int], 
 			var lp: Vector2 = lpos_list[i]
 			if i == 0:
 				# 对岸高台固定放置武器球（直接诱惑玩家踩 SPACEBAR 飞越断谷！）
-				pickups.append({"pos": lp, "kind": "weapon", "weapon": GameConfig.WeaponType.PAN, "taken": false, "phase": randf() * TAU})
+				pickups.append({"pos": lp, "kind": "weapon", "weapon": GameConfig.WeaponType.BARRETT, "taken": false, "phase": randf() * TAU})
 			else:
 				pickups.append({"pos": lp, "kind": "item", "item": _random_item_type(), "taken": false, "phase": randf() * TAU})
 		queue_redraw()
@@ -686,7 +686,7 @@ func _random_item_type() -> int:
 
 
 func _random_weapon_type() -> int:
-	return GameConfig.WeaponType.BARRETT if randf() < 0.52 else GameConfig.WeaponType.PAN
+	return GameConfig.WeaponType.BARRETT
 
 
 func _draw() -> void:

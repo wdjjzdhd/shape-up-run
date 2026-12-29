@@ -344,7 +344,7 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 			_slam_armed = false
 			_knock_vel = Vector2.ZERO
 			wall_slammed.emit(self, global_position)
-			take_damage(GameConfig.PAN_SLAM_DAMAGE, "WALL SLAM!", true)
+			take_damage(GameConfig.WALL_SLAM_DAMAGE, "WALL SLAM!", true)
 		queue_redraw()
 		return
 	else:

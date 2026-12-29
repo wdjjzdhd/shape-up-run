@@ -21,17 +21,14 @@ func _capture() -> void:
 		quit(1)
 		return
 
-	# 2. Playing 画面（满配双武器与三逃生道具 + 冷却斜纹核验）
+	# 2. Playing 画面（满配单枪 BARRETT 与三逃生道具 + 冷却斜纹核验）
 	main._start_new_run(false)
 	main._hud._intro_timer = 0.0
 	for _i in range(3):
 		main._player.grant_weapon(GameConfig.WeaponType.BARRETT, true) # Lv3+
-	for _i in range(5):
-		main._player.grant_weapon(GameConfig.WeaponType.PAN, true) # Lv5*
 	main._player.grant_item(GameConfig.ItemType.JETPACK, true)
 	main._player.grant_item(GameConfig.ItemType.FREEZE_BOMB, true)
-	main._player.switch_weapon(GameConfig.WeaponType.BARRETT)
-	main._player.set_weapon_cooldown(GameConfig.WeaponType.PAN, 0.5)
+	main._player.set_weapon_cooldown(GameConfig.WeaponType.BARRETT, 0.9)
 	main._player.hp = 2
 	main._sync_hud_state()
 	main._hud.update_hud(0.016)
