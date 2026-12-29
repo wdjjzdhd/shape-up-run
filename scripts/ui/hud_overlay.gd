@@ -158,6 +158,8 @@ var nav_doors: Array[Dictionary] = []
 var nav_springs: Array[Dictionary] = []
 var nav_pickups: Array[Dictionary] = []
 var nav_obstacles: Array[Rect2] = []
+var nav_layout: Dictionary = {}
+var nav_open_gates: Dictionary = {}
 
 var _draw_node: Control
 
@@ -547,8 +549,38 @@ func _draw_minimap_panel(c: Control, font: Font, vp: Vector2) -> void:
 	var well := Rect2(outer.position.x + 7.0, outer.position.y + 19.0, mw, mh)
 	_draw_well(c, well, GameConfig.COLOR_UI_WELL)
 
-	var room := GameConfig.ROOM_RECT
+	var room := (nav_layout.get("bounds_rect", GameConfig.ROOM_RECT) as Rect2) if not nav_layout.is_empty() else GameConfig.ROOM_RECT
 	var scale_v := Vector2(mw / room.size.x, mh / room.size.y)
+
+	# 非平面地图同步渲染高台 / 深坑 / 斜坡 / 高墙 / 内闸状态！
+	if not nav_layout.is_empty():
+		for sf in nav_layout.get("surfaces", []):
+			var sd: Dictionary = sf
+			var sr: Rect2 = sd["rect"]
+			var sx := well.position.x + (sr.position.x - room.position.x) * scale_v.x
+			var sy := well.position.y + (sr.position.y - room.position.y) * scale_v.y
+			var kind: int = int(sd["kind"])
+			var scol := GameConfig.COLOR_UI_SURFACE_ALT
+			if kind == MapSchema.SurfaceKind.PIT:
+				scol = Color("#05040c")
+			elif kind == MapSchema.SurfaceKind.SLOPE:
+				scol = GameConfig.COLOR_UI_CYAN_BOT
+			elif float(sd.get("z", 0.0)) > 1.0:
+				scol = Color("#46527d")
+			c.draw_rect(Rect2(sx, sy, maxf(sr.size.x * scale_v.x, 2.0), maxf(sr.size.y * scale_v.y, 2.0)), scol)
+		for wd in nav_layout.get("walls", []):
+			var wr: Rect2 = wd["rect"]
+			var wx := well.position.x + (wr.position.x - room.position.x) * scale_v.x
+			var wy := well.position.y + (wr.position.y - room.position.y) * scale_v.y
+			var is_hi := int(wd.get("kind", 0)) == MapSchema.WallKind.HIGH_WALL
+			c.draw_rect(Rect2(wx, wy, maxf(wr.size.x * scale_v.x, 2.0), maxf(wr.size.y * scale_v.y, 2.0)), GameConfig.COLOR_UI_INK if is_hi else GameConfig.COLOR_UI_BEVEL_TOP)
+		for gt in nav_layout.get("gates", []):
+			var gd: Dictionary = gt
+			var gr: Rect2 = gd["rect"]
+			var gx := well.position.x + (gr.position.x - room.position.x) * scale_v.x
+			var gy := well.position.y + (gr.position.y - room.position.y) * scale_v.y
+			var g_open := bool(nav_open_gates.get(str(gd["id"]), false))
+			c.draw_rect(Rect2(gx, gy, maxf(gr.size.x * scale_v.x, 3.0), maxf(gr.size.y * scale_v.y, 3.0)), GameConfig.COLOR_UI_READY if g_open else GameConfig.COLOR_UI_CRIMSON)
 
 	for obs in nav_obstacles:
 		var ox := well.position.x + (obs.position.x - room.position.x) * scale_v.x

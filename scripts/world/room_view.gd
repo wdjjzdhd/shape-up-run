@@ -8,12 +8,18 @@ extends Node2D
 signal map_sfx_requested(sound_id: String)
 signal map_event_banner(text: String, color: Color)
 signal clock_chime_pulse(center: Vector2)
+signal gate_opened(gate_id: String, pos: Vector2)
 
 var room_rect: Rect2 = GameConfig.ROOM_RECT
 var room_number: int = 1
 var room_archetype: String = "normal"
 var theme_id: int = MapCatalog.ThemeId.TOILET
 var physics: WorldPhysics = WorldPhysics.new()
+var current_layout: Dictionary = {}
+var open_gates: Dictionary = {}
+var gate_timers: Dictionary = {}
+var zone_b_entered: bool = false
+var _special_pad_cds: Dictionary = {}
 var doors_unlocked: bool = false
 var unlock_timer: float = 0.0
 var _anim_time: float = 0.0
@@ -129,17 +135,67 @@ func generate_room(number: int, archetype: String, next_door_types: Array[int], 
 	clock_hour_angle = -PI * 0.5
 	clock_min_angle = -PI * 0.18
 	_last_chime_turn = 0
+	current_layout = {}
+	open_gates.clear()
+	gate_timers.clear()
+	_special_pad_cds.clear()
+	zone_b_entered = false
+	physics.bind_layout({}, {})
 
-	if number == 1 or _theme_queue.is_empty():
+	var safe := (archetype == "rest")
+	# 首房优先加载非平面垂直标杆样板「键盘断谷 (KB_CHASM)」供体验立体断崖、高墙/矮障与双区闸门！
+	if number == 1:
+		current_layout = MapCatalog.build_kb_chasm_layout()
+		theme_id = int(current_layout["theme_id"])
+		room_rect = current_layout.get("bounds_rect", GameConfig.ROOM_RECT)
+		for gt in current_layout.get("gates", []):
+			var gd: Dictionary = gt
+			var gid := str(gd["id"])
+			open_gates[gid] = safe
+			gate_timers[gid] = float(gd.get("auto_open_time", 9.0))
+		zone_b_entered = safe
+		physics.bind_layout(current_layout, open_gates)
+
+		var dslots: Array = current_layout.get("door_slots", [])
+		var dcount := clampi(next_door_types.size(), GameConfig.MIN_DOORS_PER_ROOM, mini(GameConfig.MAX_DOORS_PER_ROOM, dslots.size()))
+		for i in range(dcount):
+			var ds: Dictionary = dslots[i]
+			doors.append({
+				"type": next_door_types[i] if i < next_door_types.size() else GameConfig.DoorType.MYSTERY,
+				"pos": ds["pos"],
+				"center_x": (ds["pos"] as Vector2).x,
+				"z": float(ds.get("z", MapSchema.ELEV_HIGH)),
+				"zone": int(ds.get("zone", MapSchema.ZoneId.ZONE_B)),
+				"badge": str(ds["badge"]),
+			})
+		for sp in current_layout.get("springs", []):
+			springs.append((sp as Dictionary).duplicate())
+		if not safe:
+			for spk in current_layout.get("spikes", []):
+				spikes.append((spk as Dictionary).duplicate())
+			lock_pads.append({
+				"pos": current_layout["lock_pos"],
+				"radius": MapCatalog.LOCK_RADIUS,
+				"activated": false,
+			})
+		var lpos_list: Array = current_layout.get("loot_positions", [])
+		for i in range(lpos_list.size()):
+			var lp: Vector2 = lpos_list[i]
+			if i == 0:
+				# 对岸高台固定放置武器球（直接诱惑玩家踩 SPACEBAR 飞越断谷！）
+				pickups.append({"pos": lp, "kind": "weapon", "weapon": GameConfig.WeaponType.PAN, "taken": false, "phase": randf() * TAU})
+			else:
+				pickups.append({"pos": lp, "kind": "item", "item": _random_item_type(), "taken": false, "phase": randf() * TAU})
+		queue_redraw()
+		return
+
+	room_rect = GameConfig.ROOM_RECT
+	if _theme_queue.is_empty():
 		_theme_queue = MapCatalog.get_all_themes()
 		_theme_queue.shuffle()
-		if number == 1:
-			_theme_queue.erase(MapCatalog.ThemeId.MAZE)
-			_theme_queue.push_front(MapCatalog.ThemeId.MAZE)
 	theme_id = _theme_queue.pop_front()
 	var info := MapCatalog.get_theme_info(theme_id)
 	var center := room_rect.get_center()
-	var safe := archetype == "rest"
 
 	# 1. 动态门位
 	var slots: Array = info["door_slots"]
@@ -187,29 +243,84 @@ func generate_room(number: int, archetype: String, next_door_types: Array[int], 
 	queue_redraw()
 
 
+func is_using_nonplanar() -> bool:
+	return physics.is_configured()
+
+
 func get_map_name() -> String:
+	if is_using_nonplanar():
+		return str(current_layout.get("name", "KB CHASM"))
 	return str(MapCatalog.get_theme_info(theme_id)["name"])
 
 
 func get_map_act_label() -> String:
+	if is_using_nonplanar():
+		return str(current_layout.get("act", ""))
 	return str(MapCatalog.get_theme_info(theme_id).get("act", ""))
 
 
 func get_map_tip() -> String:
+	if is_using_nonplanar():
+		return str(current_layout.get("tip", ""))
 	return str(MapCatalog.get_theme_info(theme_id)["tip"])
 
 
 func is_floor_slippery() -> bool:
+	if is_using_nonplanar():
+		return false
 	return bool(MapCatalog.get_theme_info(theme_id)["slippery"])
 
 
 func is_point_slippery(pos: Vector2) -> bool:
+	if is_using_nonplanar():
+		return bool(physics.sample(pos)["slippery"])
 	if theme_id != MapCatalog.ThemeId.BATHTUB:
 		return false
 	# 蒸汽大澡堂：南侧木栈道与北侧桑拿高台干燥防滑，中庭浴池才打滑！
 	if MapCatalog.TUB_DECK_RECT.has_point(pos) or MapCatalog.TUB_SAUNA_RECT.has_point(pos):
 		return false
 	return true
+
+
+func open_gate(gate_id: String) -> bool:
+	if bool(open_gates.get(gate_id, false)):
+		return false
+	open_gates[gate_id] = true
+	physics.set_gate_open(gate_id, true)
+	var gp := Vector2.ZERO
+	for gt in current_layout.get("gates", []):
+		if str(gt["id"]) == gate_id:
+			gp = (gt["rect"] as Rect2).get_center()
+			break
+	gate_opened.emit(gate_id, gp)
+	map_sfx_requested.emit("unlock")
+	queue_redraw()
+	return true
+
+
+func unlock_zone_a_gate() -> bool:
+	var opened_any := false
+	for gt in current_layout.get("gates", []):
+		if int(gt.get("from_zone", 0)) == MapSchema.ZoneId.ZONE_A:
+			if open_gate(str(gt["id"])):
+				opened_any = true
+	return opened_any
+
+
+func check_zone_and_gate_triggers(player_pos: Vector2) -> void:
+	if not is_using_nonplanar():
+		return
+	for gt in current_layout.get("gates", []):
+		var gd: Dictionary = gt
+		var gid := str(gd["id"])
+		if bool(open_gates.get(gid, false)):
+			continue
+		if player_pos.distance_to(gd["pad_pos"] as Vector2) <= float(gd.get("pad_radius", 42.0)) + 16.0:
+			open_gate(gid)
+			map_event_banner.emit("GATE OPEN! PUSH TO UPPER DECK!", Color("#4ef29b"))
+	if not zone_b_entered and physics.get_zone_at(player_pos) == MapSchema.ZoneId.ZONE_B:
+		zone_b_entered = true
+		map_event_banner.emit("ZONE B! UNLOCK THE EXIT!", Color("#ffd859"))
 
 
 func is_spike_active() -> bool:
@@ -224,11 +335,20 @@ func is_spike_warning() -> bool:
 
 
 func get_player_spawn_pos() -> Vector2:
+	if is_using_nonplanar():
+		return current_layout.get("player_spawn", room_rect.get_center())
 	var info := MapCatalog.get_theme_info(theme_id)
 	return room_rect.get_center() + (info["player_spawn"] as Vector2)
 
 
 func get_ghost_spawn_candidates() -> Array[Vector2]:
+	if is_using_nonplanar():
+		var out_np: Array[Vector2] = []
+		for pt in current_layout.get("ghost_spawns_a", []):
+			out_np.append(pt as Vector2)
+		for pt in current_layout.get("ghost_spawns_b", []):
+			out_np.append(pt as Vector2)
+		return out_np
 	var info := MapCatalog.get_theme_info(theme_id)
 	var center := room_rect.get_center()
 	var out: Array[Vector2] = []
@@ -238,6 +358,8 @@ func get_ghost_spawn_candidates() -> Array[Vector2]:
 
 
 func clamp_entity_pos(pt: Vector2, radius: float) -> Vector2:
+	if is_using_nonplanar():
+		return physics.clamp_to_bounds(pt, radius)
 	var c := room_rect.get_center()
 	match theme_id:
 		MapCatalog.ThemeId.MAZE:
@@ -295,6 +417,8 @@ func _get_steam_lanes() -> Array[Dictionary]:
 
 
 func sample_env_force(pos: Vector2, is_player: bool) -> Vector2:
+	if is_using_nonplanar():
+		return Vector2.ZERO
 	var c := room_rect.get_center()
 	var force := Vector2.ZERO
 	match theme_id:
@@ -350,6 +474,24 @@ func _hand_push_vector(pos: Vector2, center: Vector2, angle: float, length: floa
 
 
 func check_special_pad_launch(pos: Vector2, is_player: bool) -> Dictionary:
+	if is_using_nonplanar():
+		for pad in current_layout.get("special_pads", []):
+			var pd: Dictionary = pad
+			var pid := str(pd.get("id", "pad"))
+			if is_player and float(_special_pad_cds.get(pid, 0.0)) > 0.0:
+				continue
+			if (pd["rect"] as Rect2).has_point(pos):
+				if is_player:
+					_special_pad_cds[pid] = 0.55
+				return {
+					"triggered": true,
+					"dir": pd.get("dir", Vector2.UP),
+					"z_vel": float(pd.get("z_vel", 720.0)),
+					"boost": float(pd.get("boost", 560.0)),
+					"sfx": str(pd.get("sfx", "click")),
+					"label": str(pd.get("label", "SPACE!")),
+				}
+		return {"triggered": false}
 	var c := room_rect.get_center()
 	if theme_id == MapCatalog.ThemeId.KEYBOARD:
 		if MapCatalog.KB_SPACE_RECT.has_point(pos):
@@ -458,6 +600,24 @@ func update_room(delta: float) -> bool:
 			_pressed_keys[kid] = left
 	for kid in expired_keys:
 		_pressed_keys.erase(kid)
+	for pid in _special_pad_cds.keys():
+		_special_pad_cds[pid] = maxf(0.0, float(_special_pad_cds[pid]) - delta)
+
+	if is_using_nonplanar():
+		for gid in gate_timers.keys():
+			if bool(open_gates.get(gid, false)):
+				continue
+			gate_timers[gid] = maxf(0.0, float(gate_timers[gid]) - delta)
+			if float(gate_timers[gid]) <= 0.0:
+				open_gate(str(gid))
+		# 双区单向节奏：仅在玩家进入 Zone B 后才启动出口门倒计时！
+		var np_unlocked := false
+		if zone_b_entered and not doors_unlocked:
+			unlock_timer = maxf(0.0, unlock_timer - delta)
+			if unlock_timer <= 0.0:
+				np_unlocked = unlock_all_doors()
+		queue_redraw()
+		return np_unlocked
 
 	if theme_id == MapCatalog.ThemeId.MAZE:
 		_maze_spike_timer = fmod(_maze_spike_timer + delta, MapCatalog.MAZE_SPIKE_PERIOD)
@@ -528,6 +688,30 @@ func _random_weapon_type() -> int:
 
 
 func _draw() -> void:
+	if is_using_nonplanar():
+		RoomRenderer.draw_layout(
+			self,
+			_font,
+			current_layout,
+			open_gates,
+			gate_timers,
+			_anim_time,
+			doors,
+			doors_unlocked,
+			_door_open_anim,
+			unlock_timer,
+			springs,
+			spikes,
+			lock_pads,
+			pickups
+		)
+		for tm in temp_muds:
+			var r_tm: Rect2 = tm["rect"]
+			var a := clampf(float(tm["life"]) / float(tm["max_life"]), 0.0, 1.0)
+			draw_rect(r_tm, Color(0.18, 0.56, 0.34, 0.58 * a))
+			draw_rect(r_tm, Color(0.45, 0.96, 0.65, 0.65 * a), false, 2.5)
+		return
+
 	var info := MapCatalog.get_theme_info(theme_id)
 	var bg_area := room_rect.grow(GameConfig.WORLD_BG_MARGIN)
 	draw_rect(bg_area, info["bg_b"])

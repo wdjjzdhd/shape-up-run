@@ -357,3 +357,8 @@ static func get_theme_info(theme: int) -> Dictionary:
 
 static func get_all_themes() -> Array[int]:
 	return [ThemeId.MAZE, ThemeId.TOILET, ThemeId.KEYBOARD, ThemeId.BATHTUB, ThemeId.CLOCK]
+
+
+static func build_kb_chasm_layout() -> Dictionary:
+	return ThemeKbChasm.build_layout()
+

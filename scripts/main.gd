@@ -90,6 +90,7 @@ func _build_scene_nodes() -> void:
 	_room_view.map_sfx_requested.connect(_on_sound_requested)
 	_room_view.map_event_banner.connect(_on_map_event_banner)
 	_room_view.clock_chime_pulse.connect(_on_clock_chime_pulse)
+	_room_view.gate_opened.connect(_on_gate_opened)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -159,20 +160,20 @@ func _spawn_ghosts_for_room(player_pos: Vector2, roster: Array[int], enraged: bo
 
 
 func _build_room_ghost_roster(room_num: int, archetype: String, extra_danger: bool) -> Array[int]:
-	if archetype == "rest":
-		return [GameConfig.GhostType.WRAITH]
-	if room_num == 1:
-		return [GameConfig.GhostType.WRAITH]
-	if room_num == 2:
-		return [GameConfig.GhostType.WRAITH, GameConfig.GhostType.SPLITTER]
+	# 修复终局 Bug：先判定第 15 房四鬼决战，再判休息房，严禁终局被 REST 吞成 1 只鬼！
 	if room_num == GameConfig.VICTORY_ROOM_COUNT:
-		# 终局 15 房：四种差异化女鬼齐登场！
 		return [
 			GameConfig.GhostType.WRAITH,
 			GameConfig.GhostType.BLINKER,
 			GameConfig.GhostType.BRUTE,
 			GameConfig.GhostType.SPLITTER,
 		]
+	if archetype == "rest":
+		return [GameConfig.GhostType.WRAITH]
+	if room_num == 1:
+		return [GameConfig.GhostType.WRAITH]
+	if room_num == 2:
+		return [GameConfig.GhostType.WRAITH, GameConfig.GhostType.SPLITTER]
 
 	var target := 2
 	if room_num >= 16:
@@ -234,6 +235,11 @@ func _on_restart_requested(keep_weapons: bool) -> void:
 
 func _on_map_event_banner(text: String, color: Color) -> void:
 	_hud.show_banner(text, color, 1.9)
+
+
+func _on_gate_opened(_gate_id: String, pos: Vector2) -> void:
+	_fx.spawn_ring(pos, 150.0, Color("#4ef29b"), 0.45)
+	_shake_strength = maxf(_shake_strength, 6.5)
 
 
 func _on_endless_continue_requested() -> void:
@@ -470,9 +476,15 @@ func _check_world_interactions() -> void:
 				_fx.spawn_burst(pk["pos"] as Vector2, GameConfig.get_item_color(item_t), 12, 190.0)
 				_fx.spawn_text(pk["pos"] as Vector2 + Vector2(0, -24), "+%s" % GameConfig.get_item_name(item_t), GameConfig.get_item_color(item_t))
 
-	# 6. 北墙边跑边撞选房门
+	_room_view.check_zone_and_gate_triggers(_player.global_position)
+
+	# 6. 出口传送门（严格要求落地且与门同层，防止空中掠过误触！）
 	if _room_view.doors_unlocked:
 		for door in _room_view.doors:
+			var door_z := float(door.get("z", 0.0))
+			var same_layer := not airborne and absf(_player.z_height - door_z) <= 10.0
+			if not same_layer:
+				continue
 			var trig := _room_view.get_door_trigger_rect(door)
 			if trig.has_point(p_pos):
 				_enter_door(int(door["type"]))
@@ -627,7 +639,8 @@ func _roll_door_choices(current_room: int) -> Array[int]:
 		GameConfig.DoorType.MYSTERY,
 		GameConfig.DoorType.TREASURE,
 	]
-	if current_room >= 2:
+	# 排除 4/9/14 房出 REST 门，保障第 5/10/15 关守关/终局压迫感完整！
+	if current_room >= 2 and current_room != 4 and current_room != 9 and current_room != 14:
 		other_pool.append(GameConfig.DoorType.REST)
 	other_pool.shuffle()
 
@@ -773,6 +786,8 @@ func _sync_hud_state() -> void:
 	_hud.nav_springs = _room_view.springs
 	_hud.nav_pickups = _room_view.pickups
 	_hud.nav_obstacles = _room_view.obstacles
+	_hud.nav_layout = _room_view.current_layout
+	_hud.nav_open_gates = _room_view.open_gates
 
 
 func _distance_point_to_segment(pt: Vector2, a: Vector2, b: Vector2) -> float:
@@ -799,6 +814,8 @@ func _on_barrett_fired(origin: Vector2, dir: Vector2, damage: float, range_len: 
 
 		for g in _ghosts:
 			if not is_instance_valid(g) or g.is_dead:
+				continue
+			if _room_view.physics.is_configured() and _room_view.physics.is_line_blocked(origin, g.global_position):
 				continue
 			var d := _distance_point_to_segment(g.global_position, origin, end_pos)
 			if d <= g.get_radius() + GameConfig.BARRETT_BEAM_HALF_WIDTH:
@@ -962,7 +979,10 @@ func _on_ghost_died(ghost: GhostEntity, pos: Vector2, reason: String) -> void:
 	_player.reduce_weapon_cooldown(0.45)
 
 	if _get_alive_ghost_count() == 0:
-		if _room_view.unlock_all_doors():
+		if _room_view.is_using_nonplanar() and not _room_view.zone_b_entered:
+			if _room_view.unlock_zone_a_gate():
+				_hud.show_banner("ZONE A CLEAR! GATE OPEN!", GameConfig.COLOR_LOCK_ACTIVE, 2.1)
+		elif _room_view.unlock_all_doors():
 			_sfx.play("unlock")
 			_hud.show_banner("ROOM CLEARED! DOORS UNLOCKED!", GameConfig.COLOR_LOCK_ACTIVE, 2.3)
 		else:
