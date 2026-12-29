@@ -21,10 +21,21 @@ const LOW_WALL_TOP := Color("#dce1ec")
 const LOW_WALL_SIDE := Color("#8894ad")
 const GATE_RED := Color("#ff4769")
 const GATE_GREEN := Color("#4ef29b")
+const GATE_BODY := Color("#2b3047")
 const CAUTION_YELLOW := Color("#ffd859")
 const SPACE_TOP := Color("#ffbf3f")
 const SPACE_HI := Color("#ffe066")
 const SPACE_SIDE := Color("#b56718")
+
+
+## 返回与墙体渲染 100% 同源的融墙目标色（南面撞高墙取立面色，矮墙取亮顶面色）。
+static func get_wall_meld_color(wd: Dictionary, hit_normal: Vector2 = Vector2.DOWN) -> Color:
+	if not wd.has("kind"):
+		return GATE_BODY
+	var is_high := int(wd.get("kind", MapSchema.WallKind.LOW_WALL)) == MapSchema.WallKind.HIGH_WALL
+	if is_high:
+		return HIGH_WALL_SIDE if hit_normal.y > 0.5 else HIGH_WALL_TOP
+	return LOW_WALL_TOP
 
 
 static func draw_layout(
@@ -41,9 +52,7 @@ static func draw_layout(
 	springs: Array[Dictionary],
 	spikes: Array[Dictionary],
 	lock_pads: Array[Dictionary],
-	pickups: Array[Dictionary],
-	mimic_props: Array[Dictionary] = [],
-	player_pos: Vector2 = Vector2(-9999.0, -9999.0)
+	pickups: Array[Dictionary]
 ) -> void:
 	var br: Rect2 = layout.get("bounds_rect", GameConfig.ROOM_RECT)
 	var bg_area := br.grow(GameConfig.WORLD_BG_MARGIN)
@@ -102,8 +111,7 @@ static func draw_layout(
 		var p_txt := "OPEN" if is_open else ("%.1fs" % maxf(0.0, float(gate_timers.get(gid, 0.0))))
 		_centered_text(canvas, font, pv + Vector2(0, 5.0), p_txt, 14, INK)
 
-	# 4. 弹簧、地刺、锁板、可附着变色道具与奖励球（抬高至各自所在平面高度）
-	_draw_mimic_props(canvas, font, mimic_props, anim_time, player_pos)
+	# 4. 弹簧、地刺、锁板与奖励球（抬高至各自所在平面高度）
 	_draw_props(canvas, font, layout, anim_time, springs, spikes, lock_pads, pickups)
 
 	# 5. 高墙（高 56px 全程挡人鬼射线）与矮障（18px 可跳机械轴）
@@ -267,9 +275,7 @@ static func _draw_props(
 	springs: Array[Dictionary],
 	spikes: Array[Dictionary],
 	lock_pads: Array[Dictionary],
-	pickups: Array[Dictionary],
-	mimic_props: Array[Dictionary] = [],
-	player_pos: Vector2 = Vector2(-9999.0, -9999.0)
+	pickups: Array[Dictionary]
 ) -> void:
 	var surfaces: Array = layout.get("surfaces", [])
 	for spk in spikes:
@@ -379,49 +385,6 @@ static func _draw_doors(
 			_centered_text(canvas, font, hole.get_center() + Vector2(0, 5.0), str(meta["sub"]), 12, INK)
 
 		_centered_text(canvas, font, Vector2(pos.x, frame.end.y + 14.0), badge, 10, Color("#dbe2ff", 0.72))
-
-
-static func _draw_mimic_props(canvas: CanvasItem, font: Font, props: Array[Dictionary], anim_time: float, player_pos: Vector2) -> void:
-	var pulse := 0.55 + absf(sin(anim_time * 4.5)) * 0.45
-	for mp in props:
-		var pd: Dictionary = mp
-		var raw_p: Vector2 = pd["pos"]
-		var z_val := float(pd.get("z", 0.0))
-		var p := raw_p - Vector2(0.0, z_val)
-		var sz: Vector2 = pd.get("size", Vector2(60.0, 52.0))
-		var col: Color = pd.get("color", Color("#ff9e3d"))
-		var shape := str(pd.get("shape", "keycap"))
-		var r := Rect2(p - sz * 0.5, sz)
-		var near := player_pos.distance_to(raw_p) <= GameConfig.MIMIC_ATTACH_RADIUS + 85.0
-		# 柔和脉冲描边，靠近时变亮白金提示按 RMB / SHIFT / F 立刻附着伪装！
-		var rim_col := Color("#ffd859") if near else col
-		canvas.draw_rect(r.grow(7.0 if near else 5.0), Color(rim_col.r, rim_col.g, rim_col.b, 0.90 if near else 0.35 * pulse), false, 3.0 if near else 2.0)
-		canvas.draw_rect(Rect2(r.position + Vector2(4, 8), r.size), Color(0, 0, 0, 0.38))
-		canvas.draw_rect(r.grow(2.0), INK)
-		canvas.draw_rect(r, col.darkened(0.32))
-		var face := Rect2(r.position.x + 6.0, r.position.y + 4.0, r.size.x - 12.0, r.size.y - 16.0)
-		canvas.draw_rect(face, col)
-		canvas.draw_rect(face, Color(1, 1, 1, 0.35), false, 2.0)
-		if shape == "switch":
-			var sc := face.get_center()
-			canvas.draw_rect(Rect2(sc.x - 12.0, sc.y - 4.0, 24.0, 8.0), INK)
-			canvas.draw_rect(Rect2(sc.x - 4.0, sc.y - 10.0, 8.0, 20.0), INK)
-			canvas.draw_rect(Rect2(sc.x - 10.0, sc.y - 2.0, 20.0, 4.0), Color.WHITE)
-			canvas.draw_rect(Rect2(sc.x - 2.0, sc.y - 8.0, 4.0, 16.0), Color.WHITE)
-		else:
-			var sc := face.get_center()
-			canvas.draw_rect(Rect2(sc.x - 8.0, sc.y - 6.0, 16.0, 12.0), Color(1, 1, 1, 0.28))
-			canvas.draw_rect(Rect2(sc.x - 8.0, sc.y - 6.0, 16.0, 12.0), INK, false, 1.5)
-			canvas.draw_rect(Rect2(sc.x - 3.0, sc.y - 2.0, 2.0, 4.0), INK)
-			canvas.draw_rect(Rect2(sc.x + 1.0, sc.y - 2.0, 2.0, 4.0), INK)
-		# 头顶紧凑交互气泡（让玩家 1 秒看懂“冲刺/右键撞我就能变色伪装！”）
-		var tip_y := r.position.y - 18.0 - (sin(anim_time * 6.0) * 2.5 if near else 0.0)
-		var tag := "[RMB/SHIFT] BLEND" if near else "RMB / SHIFT"
-		var tw := 116.0 if near else 80.0
-		var badge := Rect2(p.x - tw * 0.5, tip_y - 11.0, tw, 19.0)
-		canvas.draw_rect(badge, INK)
-		canvas.draw_rect(badge.grow(-1.5), Color("#ffd859") if near else Color("#22263f"))
-		_centered_text(canvas, font, Vector2(p.x, tip_y + 2.0), tag, 9, INK if near else Color("#dce6ff"))
 
 
 static func _sample_z_quick(surfaces: Array, pos: Vector2) -> float:

@@ -42,7 +42,6 @@ var steam_timer: float = 0.0
 var steam_state: int = 0 # 0=停 1=预警 2=喷射
 var _maze_spike_timer: float = 0.0
 var _pressed_keys: Dictionary = {} # key_id -> remaining_glow_time
-var _hint_player_pos: Vector2 = Vector2(-9999.0, -9999.0)
 var _kb_esc_cd: float = 0.0
 var _kb_enter_cd: float = 0.0
 var _kb_key_rects: Array[Dictionary] = []
@@ -55,7 +54,6 @@ var temp_muds: Array[Dictionary] = []
 var pickups: Array[Dictionary] = []
 var lock_pads: Array[Dictionary] = []
 var doors: Array[Dictionary] = []
-var mimic_props: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -121,7 +119,6 @@ func generate_room(number: int, archetype: String, next_door_types: Array[int], 
 	pickups.clear()
 	lock_pads.clear()
 	doors.clear()
-	mimic_props.clear()
 	_pressed_keys.clear()
 	flush_cycle_timer = 0.0
 	flush_state = 0
@@ -173,8 +170,6 @@ func generate_room(number: int, archetype: String, next_door_types: Array[int], 
 			})
 		for sp in current_layout.get("springs", []):
 			springs.append((sp as Dictionary).duplicate())
-		for mp in current_layout.get("mimic_props", []):
-			mimic_props.append((mp as Dictionary).duplicate())
 		if not safe:
 			for spk in current_layout.get("spikes", []):
 				spikes.append((spk as Dictionary).duplicate())
@@ -252,18 +247,23 @@ func is_using_nonplanar() -> bool:
 	return physics.is_configured()
 
 
-func set_hint_player_pos(pos: Vector2) -> void:
-	_hint_player_pos = pos
-
-
-func find_mimic_prop_near(pos: Vector2, z: float, radius: float = GameConfig.MIMIC_ATTACH_RADIUS) -> Dictionary:
-	for mp in mimic_props:
-		var pd: Dictionary = mp
-		if absf(float(pd.get("z", 0.0)) - z) > 18.0:
-			continue
-		if pos.distance_to(pd["pos"] as Vector2) <= radius + maxf((pd.get("size", Vector2(40, 40)) as Vector2).x, (pd.get("size", Vector2(40, 40)) as Vector2).y) * 0.35:
-			return pd
-	return {}
+## 返回任意真实墙体或旧地图障碍的融墙目标色（与渲染层 100% 同源）。
+func get_wall_meld_color(wall: Dictionary, hit_normal: Vector2 = Vector2.DOWN) -> Color:
+	if is_using_nonplanar() and not wall.get("legacy", false):
+		return RoomRenderer.get_wall_meld_color(wall, hit_normal)
+	match theme_id:
+		MapCatalog.ThemeId.MAZE:
+			return Color("#343f66") if hit_normal.y > 0.5 else Color("#6376ad")
+		MapCatalog.ThemeId.TOILET:
+			return Color("#b8c2d6") if hit_normal.y > 0.5 else Color("#f4f6fc")
+		MapCatalog.ThemeId.KEYBOARD:
+			return Color("#8f98b0") if hit_normal.y > 0.5 else Color("#d8dde8")
+		MapCatalog.ThemeId.BATHTUB:
+			return Color("#cc7691") if hit_normal.y > 0.5 else Color("#ffb6c9")
+		MapCatalog.ThemeId.CLOCK:
+			return Color("#e0ae42")
+		_:
+			return Color("#6376ad")
 
 
 func get_map_name() -> String:
@@ -707,9 +707,7 @@ func _draw() -> void:
 			springs,
 			spikes,
 			lock_pads,
-			pickups,
-			mimic_props,
-			_hint_player_pos
+			pickups
 		)
 		for tm in temp_muds:
 			var r_tm: Rect2 = tm["rect"]

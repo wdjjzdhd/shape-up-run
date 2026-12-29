@@ -300,11 +300,13 @@ func _render_overlay(c: Control, font: Font) -> void:
 	if mode == ScreenMode.PLAYING and _intro_timer > 0.0:
 		_draw_stage_intro(c, font, vp)
 
-	# 2.5 调色拟态提示牌（固定于右上空闲区，绝不遮挡左上 KO/HP 或中央调色视野！）
+	# 2.5 调色/明暗拟态提示牌（固定于右上空闲区，绝不遮挡左上 KO/HP 或中央调色视野！）
 	if mode == ScreenMode.PLAYING and int(mimic_state.get("phase", 0)) == PlayerEntity.MimicPhase.TUNING:
 		var tbar := Rect2(vp.x - 436.0, 16.0, 420.0, 36.0)
+		var is_val_mode := str(mimic_state.get("mode", "hue")) == "value"
+		var tune_prompt := "MATCH SHADE [A/D · MOUSE]  ->  [SPACE / LMB]" if is_val_mode else "MATCH COLOR [A/D · MOUSE]  ->  [SPACE / LMB]"
 		_draw_arcade_panel(c, tbar, GameConfig.COLOR_UI_SURFACE, GameConfig.COLOR_UI_GOLD, GameConfig.COLOR_UI_GOLD_BOT, 3.0, 2.0, GameConfig.COLOR_UI_GOLD, true)
-		_centered_text_shadow(c, font, Vector2(tbar.get_center().x, tbar.position.y + 23.0), "MATCH COLOR [A/D · MOUSE]  ->  [SPACE / LMB]", 12, GameConfig.COLOR_UI_GOLD, GameConfig.COLOR_UI_INK)
+		_centered_text_shadow(c, font, Vector2(tbar.get_center().x, tbar.position.y + 23.0), tune_prompt, 12, GameConfig.COLOR_UI_GOLD, GameConfig.COLOR_UI_INK)
 
 	# 3. 顶部紧凑短提示横幅
 	if mode == ScreenMode.PLAYING and banner_timer > 0.0 and not banner_text.is_empty():

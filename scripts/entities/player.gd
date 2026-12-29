@@ -78,6 +78,10 @@ var _pan_visual_timer: float = 0.0
 var _tune_mouse_x := 0.0
 var _mimic_click := false
 var _mimic_tile := StyleBoxFlat.new()
+var _mimic_use_value: bool = false
+var _mimic_target_val: float = 0.0
+var _mimic_wall_normal: Vector2 = Vector2.ZERO
+var _mimic_visual_offset: Vector2 = Vector2.ZERO
 var mimic_phase: int = MimicPhase.NONE
 var mimic_prop: Dictionary = {}
 var mimic_hue: float = 0.0
@@ -293,16 +297,49 @@ func _reset_mimic() -> void:
 	mimic_duration_max = 1.0
 	_mimic_click = false
 	_tune_mouse_x = 0.0
+	_mimic_use_value = false
+	_mimic_target_val = 0.0
+	_mimic_wall_normal = Vector2.ZERO
+	_mimic_visual_offset = Vector2.ZERO
 
 
-func try_attach_mimic_prop(prop: Dictionary) -> bool:
-	if prop.is_empty() or hp <= 0 or mimic_phase != MimicPhase.NONE or is_airborne():
+## 冲刺撞上任意真实墙体（高墙/矮障/闭合闸门/旧图障碍）时自然融进墙面调色或明暗伪装。
+## 逻辑坐标保持停在墙外合法 attach_pos，严禁卡墙或穿透未开内闸！
+func try_attach_wall(wall: Dictionary, hit_normal: Vector2, attach_pos: Vector2, wall_color: Color) -> bool:
+	if wall.is_empty() or hp <= 0 or mimic_phase != MimicPhase.NONE or is_airborne():
 		return false
-	if not prop.get("pos") is Vector2 or not prop.get("color") is Color or not prop.has("hue"):
+	if not wall.get("rect") is Rect2:
 		return false
-	global_position = prop["pos"]
-	ground_z = float(prop.get("z", ground_z))
-	z_height = ground_z
+	var wr: Rect2 = wall["rect"]
+	var base_z := float(wall.get("base_z", ground_z))
+	var is_legacy := bool(wall.get("legacy", false))
+	var is_high := (not is_legacy) and ((not wall.has("kind")) or int(wall.get("kind", MapSchema.WallKind.LOW_WALL)) == MapSchema.WallKind.HIGH_WALL)
+	var wall_h := GameConfig.OBSTACLE_HEIGHT if is_legacy else (58.0 if is_high else 18.0)
+
+	# 根据撞击法线贴合果冻视觉偏移与扁平尺寸（保证始终画在墙面内侧，不悬空！）
+	var n := hit_normal.normalized() if hit_normal.length_squared() > 0.01 else Vector2.DOWN
+	var draw_size := Vector2(54.0, 32.0)
+	var vis_world := attach_pos - Vector2(0.0, base_z + wall_h * 0.5)
+	if n.y > 0.5:
+		vis_world.x = clampf(attach_pos.x, wr.position.x + 28.0, wr.end.x - 28.0)
+		if is_high:
+			draw_size = Vector2(54.0, 34.0)
+			vis_world.y = wr.end.y - base_z - wall_h * 0.48
+		else:
+			draw_size = Vector2(56.0, 30.0)
+			vis_world.y = wr.get_center().y - base_z - wall_h
+	elif n.y < -0.5:
+		vis_world.x = clampf(attach_pos.x, wr.position.x + 28.0, wr.end.x - 28.0)
+		draw_size = Vector2(54.0, 28.0)
+		vis_world.y = wr.position.y - base_z - wall_h + 18.0
+	else:
+		vis_world.y = clampf(attach_pos.y, wr.position.y + 22.0, wr.end.y - 22.0) - base_z - wall_h * (0.55 if is_high else 1.0)
+		draw_size = Vector2(28.0, 48.0)
+		vis_world.x = (wr.position.x + 16.0) if n.x < 0.0 else (wr.end.x - 16.0)
+
+	global_position = attach_pos
+	ground_z = base_z
+	z_height = base_z
 	z_velocity = 0.0
 	_was_airborne = false
 	_dash_timer = 0.0
@@ -312,27 +349,55 @@ func try_attach_mimic_prop(prop: Dictionary) -> bool:
 	velocity_xy = Vector2.ZERO
 	_trail.clear()
 	_reset_mimic()
-	mimic_prop = prop.duplicate()
-	var size: Vector2 = mimic_prop.get("size", GameConfig.MIMIC_DEFAULT_SIZE)
+
+	_mimic_wall_normal = n
+	_mimic_visual_offset = vis_world - attach_pos
+	# 低饱和灰白墙或暗色墙自动切为明暗度 V 灰阶滑轨，彩色墙沿用色相 H 彩虹滑轨！
+	_mimic_use_value = wall_color.s < 0.22 or wall_color.v < 0.46
+	_mimic_target_val = wall_color.v if _mimic_use_value else wall_color.h
+
+	mimic_prop = {
+		"id": "WALL_MELD",
+		"pos": attach_pos,
+		"z": base_z,
+		"size": draw_size,
+		"shape": "wall",
+		"color": wall_color,
+		"hue": wall_color.h,
+		"mode": "value" if _mimic_use_value else "hue",
+		"label": "WALL",
+	}
 	_mimic_tile.border_color = GameConfig.MIMIC_INK
 	_mimic_tile.set_border_width_all(int(GameConfig.MIMIC_BORDER))
-	_mimic_tile.set_corner_radius_all(int(minf(size.x, size.y) * 0.25))
+	_mimic_tile.set_corner_radius_all(8)
 	mimic_phase = MimicPhase.TUNING
 	mimic_duration_max = GameConfig.MIMIC_TUNING_MAX_TIME
 	mimic_timer = mimic_duration_max
 	_tune_mouse_x = get_viewport().get_mouse_position().x
-	var offset := randf_range(GameConfig.MIMIC_HUE_OFFSET_MIN, GameConfig.MIMIC_HUE_OFFSET_MAX)
-	_set_mimic_hue(float(mimic_prop.hue) + offset)
+
+	var start_val: float
+	if _mimic_use_value:
+		if _mimic_target_val >= 0.5:
+			start_val = clampf(_mimic_target_val - randf_range(0.45, 0.68), 0.08, 0.42)
+		else:
+			start_val = clampf(_mimic_target_val + randf_range(0.42, 0.60), 0.72, 0.96)
+	else:
+		start_val = fposmod(_mimic_target_val + randf_range(GameConfig.MIMIC_HUE_OFFSET_MIN, GameConfig.MIMIC_HUE_OFFSET_MAX), 1.0)
+	_set_mimic_val(start_val)
 	mimic_tuning_started.emit(mimic_prop)
 	sound_requested.emit("switch")
 	queue_redraw()
 	return true
 
 
-func _set_mimic_hue(hue: float) -> void:
-	mimic_hue = fposmod(hue, 1.0)
-	var diff := absf(mimic_hue - float(mimic_prop.hue))
-	mimic_match = clampf(1.0 - minf(diff, 1.0 - diff) * GameConfig.MIMIC_MATCH_FALLOFF, 0.0, 1.0)
+func _set_mimic_val(val: float) -> void:
+	if _mimic_use_value:
+		mimic_hue = clampf(val, 0.0, 1.0)
+		mimic_match = clampf(1.0 - absf(mimic_hue - _mimic_target_val) * 2.2, 0.0, 1.0)
+	else:
+		mimic_hue = fposmod(val, 1.0)
+		var diff := absf(mimic_hue - _mimic_target_val)
+		mimic_match = clampf(1.0 - minf(diff, 1.0 - diff) * GameConfig.MIMIC_MATCH_FALLOFF, 0.0, 1.0)
 
 
 func _input(event: InputEvent) -> void:
@@ -351,10 +416,10 @@ func _update_mimic(delta: float) -> void:
 				var mouse_x := get_viewport().get_mouse_position().x
 				if absf(mouse_x - _tune_mouse_x) > GameConfig.MIMIC_MOUSE_THRESHOLD:
 					_tune_mouse_x = mouse_x
-					_set_mimic_hue(mouse_x / get_viewport_rect().size.x)
+					_set_mimic_val(mouse_x / get_viewport_rect().size.x)
 				else:
 					var axis := Input.get_axis("move_left", "move_right")
-					_set_mimic_hue(mimic_hue + axis * GameConfig.MIMIC_HUE_SPEED * delta)
+					_set_mimic_val(mimic_hue + axis * GameConfig.MIMIC_HUE_SPEED * delta)
 			if confirm or mimic_timer <= 0.0:
 				_lock_mimic_color()
 		MimicPhase.HIDDEN:
@@ -387,7 +452,7 @@ func _pop_pressed() -> bool:
 
 
 func _lock_mimic_color() -> void:
-	_set_mimic_hue(mimic_hue)
+	_set_mimic_val(mimic_hue)
 	if mimic_match < GameConfig.MIMIC_OK_MATCH:
 		mimic_tier = 3
 		cancel_mimic("busted")
@@ -417,12 +482,15 @@ func cancel_mimic(reason: String = "pop_out") -> void:
 	var hidden := mimic_phase == MimicPhase.HIDDEN
 	var prev_prop := mimic_prop
 	var prev_match := mimic_match
+	var out_normal := _mimic_wall_normal
 	_reset_mimic()
 	if reason == "pop_out" and hidden:
 		pop_bonus_timer = GameConfig.MIMIC_POP_BONUS_TIME
 		pop_bonus_mult = GameConfig.MIMIC_PERFECT_MULT if prev_tier == 1 else GameConfig.MIMIC_OK_MULT
 		_dash_cooldown = GameConfig.PLAYER_DASH_COOLDOWN * GameConfig.MIMIC_POP_COOLDOWN_SCALE
 		z_velocity = GameConfig.MIMIC_POP_LIFT
+		if out_normal.length_squared() > 0.01:
+			_knockback_vel = out_normal * 220.0
 	elif reason in ["caught", "busted"]:
 		mimic_phase = MimicPhase.BUSTED_STUN
 		mimic_tier = 3
@@ -438,7 +506,8 @@ func get_mimic_ui_state() -> Dictionary:
 	return {
 		"phase": mimic_phase,
 		"hue": mimic_hue,
-		"target_hue": float(mimic_prop.get("hue", 0.0)),
+		"target_hue": _mimic_target_val,
+		"mode": "value" if _mimic_use_value else "hue",
 		"match": mimic_match,
 		"tier": mimic_tier,
 		"time_left": mimic_timer,
@@ -784,36 +853,47 @@ func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2, room
 	_knockback_vel = _knockback_vel.move_toward(Vector2.ZERO, delta * 1450.0)
 
 	if physics != null:
-		_move_on_terrain(physics, total_vel * delta, delta, jetting)
+		_move_on_terrain(physics, total_vel * delta, delta, jetting, dashing)
+		if mimic_phase == MimicPhase.TUNING:
+			return
 	else:
 		var next_pos := global_position
-		# 黄金战车也不再无脑穿矮障，必须走位绕柱或借助弹簧/喷气！
 		var skip_low_obstacles := z_height >= GameConfig.JUMP_CLEAR_Z
+		var hit_wall_rect := Rect2()
+		var hit_wall_normal := Vector2.ZERO
+		var hit_legacy := false
 		next_pos.x += total_vel.x * delta
 		next_pos = _resolve_room_bounds(next_pos, room_rect)
 		if not skip_low_obstacles:
-			next_pos = _resolve_obstacles(next_pos, obstacles, true)
+			var res_x := _resolve_obstacles_hit(next_pos, obstacles, true)
+			next_pos = res_x["pos"]
+			if bool(res_x["hit"]):
+				hit_legacy = true
+				hit_wall_rect = res_x["rect"]
+				hit_wall_normal = res_x["normal"]
 
 		next_pos.y += total_vel.y * delta
 		next_pos = _resolve_room_bounds(next_pos, room_rect)
 		if not skip_low_obstacles:
-			next_pos = _resolve_obstacles(next_pos, obstacles, false)
+			var res_y := _resolve_obstacles_hit(next_pos, obstacles, false)
+			next_pos = res_y["pos"]
+			if bool(res_y["hit"]) and not hit_legacy:
+				hit_legacy = true
+				hit_wall_rect = res_y["rect"]
+				hit_wall_normal = res_y["normal"]
 
 		global_position = next_pos
+		if dashing and hit_legacy and not is_airborne() and _bound_room != null:
+			var wall_d := {"rect": hit_wall_rect, "base_z": 0.0, "legacy": true}
+			var wall_col := _bound_room.get_wall_meld_color(wall_d, hit_wall_normal)
+			if try_attach_wall(wall_d, hit_wall_normal, next_pos, wall_col):
+				return
 	_was_airborne = is_airborne()
 	if _dash_timer > 0.0:
-		if _try_dash_attach():
-			return
 		_dash_timer = maxf(0.0, _dash_timer - delta)
 
 	_update_trail(delta, _jetpack_timer > 0.0 or _dash_timer > 0.0 or _spring_horiz_vel.length() > 140.0)
 	queue_redraw()
-
-
-func _try_dash_attach() -> bool:
-	if _bound_room == null or is_airborne():
-		return false
-	return try_attach_mimic_prop(_bound_room.find_mimic_prop_near(global_position, ground_z))
 
 
 func _land_on_ground() -> void:
@@ -825,7 +905,7 @@ func _land_on_ground() -> void:
 		z_velocity = 0.0
 
 
-func _move_on_terrain(physics: WorldPhysics, movement: Vector2, delta: float, jetting: bool) -> void:
+func _move_on_terrain(physics: WorldPhysics, movement: Vector2, delta: float, jetting: bool, dashing: bool) -> void:
 	var ignore_pit: bool = jetting or z_velocity > 0.0
 	var result := physics.sweep(
 		global_position, global_position + movement, z_height, GameConfig.PLAYER_RADIUS, ignore_pit
@@ -835,12 +915,18 @@ func _move_on_terrain(physics: WorldPhysics, movement: Vector2, delta: float, je
 	_shadow_visibility = move_toward(_shadow_visibility, 0.0 if over_pit else 1.0, delta * GameConfig.PIT_SHADOW_FADE_SPEED)
 	if result.fell_in_pit and hp > 0:
 		_recover_from_pit(physics, result.zone)
-	elif not over_pit:
+		return
+	if not over_pit:
 		ground_z = result.surface_z
 		_land_on_ground()
 	else:
 		# 坑内没有支撑，重力持续积分到坠落阈值。
 		ground_z = 0.0
+	# 冲刺撞上任意实体墙（高墙/矮障/闭闸）即自然融墙调色隐匿！
+	if dashing and not is_airborne() and not result.hit_wall.is_empty():
+		if result.hit_kind in [MapSchema.HitKind.HIGH_WALL, MapSchema.HitKind.LOW_WALL, MapSchema.HitKind.GATE_CLOSED]:
+			var meld_col := _bound_room.get_wall_meld_color(result.hit_wall, result.hit_normal) if _bound_room != null else RoomRenderer.get_wall_meld_color(result.hit_wall, result.hit_normal)
+			try_attach_wall(result.hit_wall, result.hit_normal, result.pos, meld_col)
 
 
 func _recover_from_pit(physics: WorldPhysics, zone: int) -> void:
@@ -867,10 +953,6 @@ func _recover_from_pit(physics: WorldPhysics, zone: int) -> void:
 func _handle_input() -> void:
 	# 同时支持 SHIFT / K / F / 鼠标右键（防止 Windows 中文输入法吞左 Shift！）
 	if _is_dash_just_pressed() and _dash_cooldown <= 0.0 and _dash_timer <= 0.0:
-		# 如果就在可附着道具旁边，优先直接嗖地吸过去进入变色调色！
-		if _try_dash_attach():
-			dash_burst.emit(global_position, GameConfig.COLOR_PLAYER_ACCENT)
-			return
 		var dir := _read_move_input()
 		_dash_dir = dir if dir.length_squared() > 0.01 else facing
 		_dash_timer = GameConfig.PLAYER_DASH_DURATION
@@ -879,8 +961,6 @@ func _handle_input() -> void:
 		_squash = Vector2(1.42, 0.66)
 		sound_requested.emit("dash")
 		dash_burst.emit(global_position, GameConfig.COLOR_PLAYER_ACCENT)
-		if _try_dash_attach():
-			return
 
 	if Input.is_action_just_pressed("use_item") and get_item_cooldown(current_item) <= 0.0:
 		_activate_item()
@@ -961,23 +1041,37 @@ func _resolve_room_bounds(pos: Vector2, room_rect: Rect2) -> Vector2:
 	return pos
 
 
-func _resolve_obstacles(pos: Vector2, obstacles: Array[Rect2], resolve_x: bool) -> Vector2:
+func _resolve_obstacles_hit(pos: Vector2, obstacles: Array[Rect2], resolve_x: bool) -> Dictionary:
 	var r := GameConfig.PLAYER_RADIUS * 0.85
 	var p_rect := Rect2(pos.x - r, pos.y - r * 0.72, r * 2.0, r * 1.44)
+	var hit := false
+	var hit_rect := Rect2()
+	var normal := Vector2.ZERO
 	for obs in obstacles:
 		if p_rect.intersects(obs):
+			if not hit:
+				hit = true
+				hit_rect = obs
 			if resolve_x:
 				if pos.x < obs.get_center().x:
 					pos.x = obs.position.x - r
+					if normal == Vector2.ZERO:
+						normal = Vector2.LEFT
 				else:
 					pos.x = obs.end.x + r
+					if normal == Vector2.ZERO:
+						normal = Vector2.RIGHT
 			else:
 				if pos.y < obs.get_center().y:
 					pos.y = obs.position.y - r * 0.72
+					if normal == Vector2.ZERO:
+						normal = Vector2.UP
 				else:
 					pos.y = obs.end.y + r * 0.72
+					if normal == Vector2.ZERO:
+						normal = Vector2.DOWN
 			p_rect = Rect2(pos.x - r, pos.y - r * 0.72, r * 2.0, r * 1.44)
-	return pos
+	return {"pos": pos, "hit": hit, "rect": hit_rect, "normal": normal}
 
 
 func _update_trail(delta: float, emit_new: bool) -> void:
@@ -1001,60 +1095,58 @@ func _update_trail(delta: float, emit_new: bool) -> void:
 func _draw_mimic() -> void:
 	var pulse := sin(_anim_time * GameConfig.MIMIC_FLASH_RATE)
 	var shake := pulse * GameConfig.MIMIC_SHAKE if mimic_tell_active else 0.0
-	draw_set_transform(Vector2(shake, -z_height))
+	draw_set_transform(_mimic_visual_offset + Vector2(shake, 0.0))
 	var target: Color = mimic_prop.color
-	var tint := Color.from_hsv(mimic_hue, target.s, target.v) if mimic_phase == MimicPhase.TUNING else target
+	var tint := target
+	if mimic_phase == MimicPhase.TUNING:
+		tint = Color.from_hsv(target.h, target.s, mimic_hue) if _mimic_use_value else Color.from_hsv(mimic_hue, target.s, target.v)
 	var size: Vector2 = mimic_prop.get("size", GameConfig.MIMIC_DEFAULT_SIZE)
 	var box := Rect2(-size * 0.5, size)
 	var ink := GameConfig.MIMIC_INK
 	var border := GameConfig.MIMIC_BORDER
 	var px := GameConfig.MIMIC_PIXEL
-	match mimic_prop.get("shape", ""):
-		"keycap":
-			draw_rect(box.grow(border), ink)
-			draw_rect(box, tint.darkened(0.32))
-			var face := box.grow_individual(-border, 0, -border, -size.y * 0.2)
-			draw_rect(face, tint)
-			draw_line(face.position, face.position + Vector2.RIGHT * face.size.x, tint.lightened(0.4), px)
-		"switch":
-			draw_rect(box.grow(border), ink)
-			draw_rect(box, tint)
-			var slot := tint.darkened(0.55)
-			draw_rect(Rect2(box.position.x * 0.6, -border, size.x * 0.6, border * 2), slot)
-			draw_rect(Rect2(-border, box.position.y * 0.6, border * 2, size.y * 0.6), slot)
-		_:
-			_mimic_tile.bg_color = tint
-			draw_style_box(_mimic_tile, box.grow(border))
 
 	if mimic_phase == MimicPhase.TUNING:
-		_draw_hue_rail(box.position.y - GameConfig.MIMIC_RAIL_GAP, pulse)
+		# 调色时加清晰黑框方便果冻显形对比背后墙色！
+		_mimic_tile.bg_color = tint
+		_mimic_tile.border_color = ink
+		_mimic_tile.set_border_width_all(int(border))
+		draw_style_box(_mimic_tile, box.grow(border * 0.5))
+		_draw_hue_rail(box.position.y - GameConfig.MIMIC_RAIL_GAP, pulse, target)
 	else:
-		var edge := box.grow(border + px)
+		# 锁定融墙态：撤掉突兀厚黑框，与真实墙色无缝融合，仅留 1px 淡虚线 + 豆豆眼偷瞄！
+		_mimic_tile.bg_color = tint
+		_mimic_tile.set_border_width_all(0)
+		draw_style_box(_mimic_tile, box)
+		var edge := box.grow(px)
 		var corners := [edge.position, Vector2(edge.end.x, edge.position.y), edge.end, Vector2(edge.position.x, edge.end.y)]
+		var dash_col := Color(ink if target.v > 0.65 else Color.WHITE, 0.24)
 		for i in range(corners.size()):
-			draw_dashed_line(corners[i], corners[(i + 1) % corners.size()], Color(Color.WHITE, 0.28), 1.0, border)
+			draw_dashed_line(corners[i], corners[(i + 1) % corners.size()], dash_col, 1.0, border)
 		var blink := mimic_tell_active and pulse > 0.0
 		var eye_size := Vector2(px * 2, 1.0 if blink else px * 3)
 		var glance := roundf(sin(_anim_time * 3.0) * px)
 		for side in [-1, 1]:
-			var eye := Vector2(side * size.x * 0.15 + glance, 0.0)
+			var eye := Vector2(side * size.x * 0.16 + glance, 0.0)
 			draw_rect(Rect2(eye - eye_size * 0.5, eye_size), ink)
 		if mimic_tell_active:
-			var drop := Vector2(size.x * 0.3, box.position.y - border * 3)
+			var drop := Vector2(size.x * 0.34, box.position.y - border * 2)
 			draw_circle(drop, border + px, ink)
 			draw_circle(drop, border, GameConfig.COLOR_JETPACK)
 			draw_rect(Rect2(drop - Vector2(px, border * 2), Vector2(px, border * 2)), GameConfig.COLOR_JETPACK)
 	draw_set_transform(Vector2.ZERO)
 
 
-func _draw_hue_rail(bottom: float, pulse: float) -> void:
+func _draw_hue_rail(bottom: float, pulse: float, target: Color) -> void:
 	var size := GameConfig.MIMIC_RAIL_SIZE
 	var rail := Rect2(Vector2(-size.x * 0.5, bottom - size.y), size)
 	var px := GameConfig.MIMIC_PIXEL
 	draw_rect(rail.grow(GameConfig.MIMIC_BORDER), GameConfig.MIMIC_INK)
 	for x in range(int(size.x)):
+		var t := x / size.x
 		var band := Rect2(rail.position + Vector2.RIGHT * x, Vector2(1, size.y))
-		draw_rect(band, Color.from_hsv(x / size.x, 1.0, 1.0))
+		var band_col := Color.from_hsv(target.h, target.s, t) if _mimic_use_value else Color.from_hsv(t, 1.0, 1.0)
+		draw_rect(band, band_col)
 	var needle := Rect2(roundf(rail.position.x + mimic_hue * size.x) - px * 0.5, rail.position.y - px, px, size.y + px * 2)
 	draw_rect(needle.grow(px), GameConfig.MIMIC_INK)
 	if mimic_match >= GameConfig.MIMIC_PERFECT_MATCH:

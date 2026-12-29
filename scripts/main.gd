@@ -346,7 +346,6 @@ func _process(delta: float) -> void:
 		_hud.show_banner("DOORS OPEN! DASH INTO A GATE!", GameConfig.COLOR_LOCK_ACTIVE, 1.9)
 
 	_player.set_env_state(_room_view.sample_env_force(_player.global_position, true), _room_view.is_point_slippery(_player.global_position))
-	_room_view.set_hint_player_pos(_player.global_position)
 	_player.update_player(dt, _room_view.obstacles, _room_view.room_rect, _room_view)
 	_projectiles.update_projectiles(world_dt, _room_view.room_rect, _room_view.obstacles, _ghosts, _room_view.physics)
 	for g in _ghosts:
