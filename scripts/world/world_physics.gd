@@ -1,7 +1,7 @@
 class_name WorldPhysics
 extends RefCounted
 
-## 纯只读非平面世界物理查询层（Phase 1 冻结接口契约，由 Codex 在 Phase 2 完善核心扫掠/寻路算法）。
+## 纯只读非平面世界物理查询层。
 ## 严禁在此文件内产生任何音效、粒子、灯光或房间状态副作用！
 
 var layout: Dictionary = {}
@@ -75,7 +75,7 @@ func sample(pos: Vector2, _foot_z: float = 0.0) -> Dictionary:
 			return {
 				"supported": false,
 				"is_pit": true,
-				"surface_z": -64.0,
+				"surface_z": GameConfig.PIT_SURFACE_Z,
 				"zone": int(sf.get("zone", zone)),
 				"slippery": false,
 				"in_bounds": in_bounds,
@@ -83,7 +83,8 @@ func sample(pos: Vector2, _foot_z: float = 0.0) -> Dictionary:
 		var sz: float = float(sf.get("z", 0.0))
 		if kind == MapSchema.SurfaceKind.SLOPE:
 			var axis := str(sf.get("slope_axis", "x"))
-			var t := clampf((pos.x - sr.position.x) / maxf(sr.size.x, 1.0), 0.0, 1.0) if axis == "x" else clampf((pos.y - sr.position.y) / maxf(sr.size.y, 1.0), 0.0, 1.0)
+			var component := Vector2.AXIS_X if axis == "x" else Vector2.AXIS_Y
+			var t := (pos[component] - sr.position[component]) / sr.size[component]
 			sz = lerpf(float(sf.get("z_start", 0.0)), float(sf.get("z_end", 0.0)), t)
 		return {
 			"supported": true,
@@ -103,8 +104,7 @@ func sample(pos: Vector2, _foot_z: float = 0.0) -> Dictionary:
 	}
 
 
-## 按移动线段扫掠检测边界、高墙、矮障、关闭内闸与深坑首碰（Phase 2 由 Codex 完善亚步进与精确法线）。
-## 返回字段：pos, hit_kind, hit_normal, hit_wall, fell_in_pit, surface_z, zone
+## 逐轴保留切向位移，记录首次接触。上坡逐步抬脚，下台阶交给实体积分。
 func sweep(
 	from_pos: Vector2,
 	to_pos: Vector2,
@@ -113,67 +113,230 @@ func sweep(
 	ignore_pit: bool = false,
 	ignore_low_wall: bool = false
 ) -> Dictionary:
-	var clamped := clamp_to_bounds(to_pos, radius)
-	var sp := sample(clamped, foot_z)
-	var hit_kind := MapSchema.HitKind.OUTER_BOUND if clamped != to_pos else MapSchema.HitKind.NONE
-	var fell_in_pit := (not ignore_pit) and bool(sp["is_pit"]) and foot_z <= 1.0
-	if fell_in_pit:
-		hit_kind = MapSchema.HitKind.PIT
-	if ignore_low_wall:
-		pass
+	if not is_configured():
+		return {
+			"pos": to_pos, "hit_kind": MapSchema.HitKind.NONE, "hit_normal": Vector2.ZERO,
+			"hit_wall": {}, "fell_in_pit": false, "surface_z": 0.0, "zone": MapSchema.ZoneId.ZONE_A,
+		}
+	var pos := clamp_to_bounds(from_pos, radius)
+	var step_size := clampf(radius * 0.5, GameConfig.SWEEP_STEP_MIN, GameConfig.SWEEP_STEP_MAX)
+	# 短坡也要保证每步高差不超过可攀高度；从坡侧进入仍需校验台阶。
+	for sf in layout.get("surfaces", []):
+		if sf.kind != MapSchema.SurfaceKind.SLOPE:
+			continue
+		var rise := absf(sf.z_end - sf.z_start)
+		var rect: Rect2 = sf.rect
+		if rise > GameConfig.ELEVATION_STEP_MAX and _segment_intersects_rect(from_pos, to_pos, rect):
+			var run := rect.size.x if sf.slope_axis == "x" else rect.size.y
+			step_size = minf(step_size, run * GameConfig.ELEVATION_STEP_MAX / rise)
+	var steps := maxi(1, ceili(pos.distance_to(to_pos) / step_size))
+	var motion := (to_pos - pos) / steps
+	var hit := MapSchema.HitKind.OUTER_BOUND if pos != from_pos else MapSchema.HitKind.NONE
+	var normal := (pos - from_pos).normalized()
+	var wall: Dictionary = {}
+	var surface := sample(pos)
+	var obstacles := _solids()
+	var fell: bool = surface.is_pit and not ignore_pit and foot_z <= GameConfig.PIT_DROP_Z_THRESHOLD
+	if fell:
+		steps = 0
+	for i in steps:
+		for axis in 2:
+			var target := pos
+			target[axis] += motion[axis]
+			var next := clamp_to_bounds(target, radius)
+			var kind := MapSchema.HitKind.OUTER_BOUND if next != target else MapSchema.HitKind.NONE
+			var blocker: Dictionary = {}
+			for obstacle in obstacles:
+				var low: bool = obstacle.get("kind") == MapSchema.WallKind.LOW_WALL
+				if low and (ignore_low_wall or foot_z >= float(obstacle.base_z) + float(obstacle.height)):
+					continue
+				var rect := (obstacle.rect as Rect2).grow(radius)
+				var other := 1 - axis
+				if pos[other] <= rect.position[other] or pos[other] >= rect.end[other]:
+					continue
+				var lo := rect.position[axis]
+				var hi := rect.end[axis]
+				if pos[axis] <= lo and next[axis] > lo:
+					next[axis] = lo
+				elif pos[axis] >= hi and next[axis] < hi:
+					next[axis] = hi
+				elif pos[axis] > lo and pos[axis] < hi:
+					var depths := (pos - rect.position).min(rect.end - pos)
+					if depths[axis] > depths[other]:
+						continue
+					next[axis] = lo if pos[axis] < rect.get_center()[axis] else hi
+				else:
+					continue
+				blocker = obstacle
+				kind = MapSchema.HitKind.LOW_WALL if low else MapSchema.HitKind.HIGH_WALL
+				if not obstacle.has("kind"):
+					kind = MapSchema.HitKind.GATE_CLOSED
+
+			var dest := surface if next == pos else sample(next)
+			if next != pos and dest.supported and float(dest.surface_z) > foot_z + GameConfig.ELEVATION_STEP_MAX:
+				next = pos
+				dest = surface
+				kind = MapSchema.HitKind.HIGH_WALL
+			if kind != MapSchema.HitKind.NONE:
+				if hit == MapSchema.HitKind.NONE:
+					hit = kind
+					wall = blocker
+					normal[axis] = signf(next[axis] - target[axis])
+				motion[axis] = 0.0
+			pos = next
+			surface = dest
+			if surface.supported:
+				foot_z = maxf(foot_z, surface.surface_z)
+			elif not ignore_pit and foot_z <= GameConfig.PIT_DROP_Z_THRESHOLD:
+				fell = true
+				break
+		if fell or motion == Vector2.ZERO:
+			break
 	return {
-		"pos": clamped,
-		"hit_kind": hit_kind,
-		"hit_normal": Vector2.ZERO,
-		"hit_wall": {},
-		"fell_in_pit": fell_in_pit,
-		"surface_z": float(sp["surface_z"]),
-		"zone": int(sp["zone"]),
+		"pos": pos,
+		"hit_kind": MapSchema.HitKind.PIT if fell else hit,
+		"hit_normal": normal,
+		"hit_wall": wall,
+		"fell_in_pit": fell,
+		"surface_z": surface.surface_z,
+		"zone": surface.zone,
 	}
 
 
-## 射线遮挡检测（高墙全程遮挡巴雷特等直射武器）。
-func is_line_blocked(from_pos: Vector2, to_pos: Vector2, _radius: float = 0.0) -> bool:
+func _solids() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	result.assign(layout.get("walls", []))
+	for gate in layout.get("gates", []):
+		if not is_gate_open(gate.id):
+			result.append(gate)
+	return result
+
+
+func is_line_blocked(from_pos: Vector2, to_pos: Vector2, radius: float = 0.0) -> bool:
 	if not is_configured():
 		return false
-	var walls: Array = layout.get("walls", [])
-	for w in walls:
-		var wd: Dictionary = w
-		if int(wd.get("kind", MapSchema.WallKind.LOW_WALL)) != MapSchema.WallKind.HIGH_WALL:
+	for obstacle in _solids():
+		if obstacle.get("kind") == MapSchema.WallKind.LOW_WALL:
 			continue
-		if _segment_intersects_rect(from_pos, to_pos, wd["rect"] as Rect2):
+		if _segment_intersects_rect(from_pos, to_pos, (obstacle.rect as Rect2).grow(radius)):
 			return true
 	return false
 
 
-## 返回指定分区内距离 pos 最近的安全合法落脚点（避开高墙、深坑与关闭内闸）。
+func _crosses_pit(a: Vector2, b: Vector2, radius: float) -> bool:
+	for sf in layout.surfaces:
+		if sf.kind == MapSchema.SurfaceKind.PIT:
+			if _segment_intersects_rect(a, b, (sf.rect as Rect2).grow(radius)):
+				return true
+	return false
+
+
+func _safe(pos: Vector2, zone: int, radius: float) -> bool:
+	var surface := sample(pos)
+	if not surface.supported or surface.zone != zone or clamp_to_bounds(pos, radius) != pos:
+		return false
+	for obstacle in _solids():
+		if (obstacle.rect as Rect2).grow(radius).has_point(pos):
+			return false
+	return not _crosses_pit(pos, pos, radius)
+
+
 func safe_point(pos: Vector2, zone: int, radius: float) -> Vector2:
 	if not is_configured():
 		return pos
-	var zones: Dictionary = layout.get("zones", {})
-	var best := clamp_to_bounds(pos, radius)
-	var best_d := 999999.0
-	var candidates: Array = []
-	if zones.has(zone):
-		candidates = (zones[zone] as Dictionary).get("safe_points", [])
-	for cp in candidates:
-		var p: Vector2 = cp
-		var d := p.distance_to(pos)
-		if d < best_d:
+	var region: Dictionary = layout.get("zones", {}).get(zone, {})
+	var bounds: Rect2 = layout.get("bounds_rect", GameConfig.ROOM_RECT)
+	var area := bounds.grow(-radius).intersection(region.get("rect", bounds))
+	var best := Vector2.INF
+	var best_d := INF
+	for candidate: Vector2 in region.get("safe_points", []):
+		var d := candidate.distance_squared_to(pos)
+		if d < best_d and candidate == candidate.clamp(area.position, area.end) and _safe(candidate, zone, radius):
+			best = candidate
 			best_d = d
-			best = p
+	if best.is_finite():
+		return best
+	var origin := pos.clamp(area.position, area.end)
+	if _safe(origin, zone, radius):
+		return origin
+	var spacing := GameConfig.SAFE_GRID_STEP
+	for y in range(ceili(area.size.y / spacing) + 1):
+		for x in range(ceili(area.size.x / spacing) + 1):
+			var point := (area.position + Vector2(x, y) * spacing).min(area.end)
+			var d := point.distance_squared_to(pos)
+			if d < best_d and _safe(point, zone, radius):
+				best = point
+				best_d = d
+	if not best.is_finite():
+		push_error("No safe point in zone %s" % zone)
 	return best
 
 
-## 静态路点导航（Phase 2 由 Codex 实现半径膨胀避障与连通图 BFS/A*）。
-func next_waypoint(_from_pos: Vector2, to_pos: Vector2, _radius: float) -> Vector2:
-	return to_pos
+func _walkable(a: Vector2, b: Vector2, radius: float) -> bool:
+	# 与墙接触仍可沿切向行走。
+	if is_line_blocked(a, b, maxf(0.0, radius - GameConfig.NAV_CONTACT_MARGIN)) or _crosses_pit(a, b, radius):
+		return false
+	var start_z: float = sample(a).surface_z
+	for sf in layout.surfaces:
+		if sf.kind == MapSchema.SurfaceKind.PIT:
+			continue
+		var peak := maxf(sf.z_start, sf.z_end) if sf.kind == MapSchema.SurfaceKind.SLOPE else float(sf.get("z", 0.0))
+		if peak > start_z + GameConfig.ELEVATION_STEP_MAX and _segment_intersects_rect(a, b, sf.rect):
+			return sweep(a, b, start_z, radius, true, true).hit_kind == MapSchema.HitKind.NONE
+	return true
+
+
+func next_waypoint(from_pos: Vector2, to_pos: Vector2, radius: float) -> Vector2:
+	if not is_configured() or _walkable(from_pos, to_pos, radius):
+		return to_pos
+	var nodes := {}
+	var start := ""
+	var nearest := INF
+	for node in layout.get("waypoints", []):
+		if not is_gate_open(node.get("requires_gate", "")):
+			continue
+		nodes[node.id] = node
+		var d := from_pos.distance_squared_to(node.pos)
+		if d < nearest and _walkable(from_pos, node.pos, radius):
+			nearest = d
+			start = node.id
+	if start.is_empty():
+		return from_pos
+
+	# BFS 记录每条路径的第一跳，取最先能直达目标的节点。
+	var queue: Array[String] = [start]
+	var first := {start: start}
+	var cursor := 0
+	while cursor < queue.size():
+		var id := queue[cursor]
+		cursor += 1
+		var node: Dictionary = nodes[id]
+		if _walkable(node.pos, to_pos, radius):
+			var hop: Vector2 = nodes[first[id]].pos
+			return hop if _walkable(from_pos, hop, radius) else nodes[start].pos
+		for neighbor in node.neighbors:
+			if first.has(neighbor) or not nodes.has(neighbor):
+				continue
+			if not _walkable(node.pos, nodes[neighbor].pos, radius):
+				continue
+			first[neighbor] = neighbor if id == start else first[id]
+			queue.append(neighbor)
+	return nodes[start].pos
 
 
 func _segment_intersects_rect(a: Vector2, b: Vector2, rect: Rect2) -> bool:
-	var steps := maxi(1, int(ceil(a.distance_to(b) / 24.0)))
-	for i in range(steps + 1):
-		var p := a.lerp(b, float(i) / float(steps))
-		if rect.has_point(p):
-			return true
-	return false
+	var enter := 0.0
+	var leave := 1.0
+	for axis in 2:
+		var travel := b[axis] - a[axis]
+		if travel == 0.0:
+			if a[axis] < rect.position[axis] or a[axis] > rect.end[axis]:
+				return false
+			continue
+		var t0 := (rect.position[axis] - a[axis]) / travel
+		var t1 := (rect.end[axis] - a[axis]) / travel
+		enter = maxf(enter, minf(t0, t1))
+		leave = minf(leave, maxf(t0, t1))
+		if enter > leave:
+			return false
+	return true

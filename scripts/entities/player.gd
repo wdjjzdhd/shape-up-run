@@ -15,12 +15,15 @@ signal tank_ended(world_pos: Vector2, level: int)
 signal land_impact(world_pos: Vector2, strength: float)
 signal dash_burst(world_pos: Vector2, color: Color)
 signal sound_requested(sound_id: String)
+signal fell_in_pit(zone: int, old_pos: Vector2)
 signal died
 
 var hp: int = GameConfig.PLAYER_MAX_HP
 var max_hp: int = GameConfig.PLAYER_MAX_HP
 var speed_bonus: float = 0.0
 
+var ground_z: float = 0.0
+var _shadow_visibility := 1.0
 var z_height: float = 0.0
 var z_velocity: float = 0.0
 var _was_airborne: bool = false
@@ -110,6 +113,8 @@ func reset_for_run(start_pos: Vector2) -> void:
 	hp = GameConfig.PLAYER_MAX_HP
 	max_hp = GameConfig.PLAYER_MAX_HP
 	speed_bonus = 0.0
+	ground_z = 0.0
+	_shadow_visibility = 1.0
 	z_height = 0.0
 	z_velocity = 0.0
 	_was_airborne = false
@@ -235,6 +240,8 @@ func set_controls_enabled(enabled: bool) -> void:
 
 func place_in_room(start_pos: Vector2) -> void:
 	global_position = start_pos
+	ground_z = 0.0
+	_shadow_visibility = 1.0
 	z_height = 0.0
 	z_velocity = 0.0
 	_knockback_vel = Vector2.ZERO
@@ -256,7 +263,7 @@ func set_env_state(env_force: Vector2, slippery: bool) -> void:
 
 
 func is_airborne() -> bool:
-	return z_height >= GameConfig.JUMP_CLEAR_Z
+	return z_height - ground_z > GameConfig.AIRBORNE_CLEARANCE or _jetpack_timer > 0.0
 
 
 func is_tank_active() -> bool:
@@ -530,6 +537,18 @@ var _bound_room: RoomView = null
 
 func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2, room_view: RoomView = null) -> void:
 	_bound_room = room_view
+	var physics := room_view.physics if room_view != null else null
+	var supported := true
+	if physics != null and physics.is_configured():
+		var origin := physics.sample(global_position)
+		supported = origin.supported
+		if supported:
+			ground_z = origin.surface_z
+			z_height = maxf(z_height, ground_z)
+	else:
+		physics = null
+		ground_z = 0.0
+		_shadow_visibility = 1.0
 	_anim_time += delta
 	_invuln_timer = maxf(0.0, _invuln_timer - delta)
 	for it in ITEM_ORDER:
@@ -568,13 +587,15 @@ func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2, room
 	elif _mud_slow_active and not is_airborne() and _jetpack_timer <= 0.0:
 		move_speed *= GameConfig.MUD_SLOW_FACTOR
 
-	if _jetpack_timer > 0.0:
+	var jetting := _jetpack_timer > 0.0
+	var dashing := _dash_timer > 0.0
+	if jetting:
 		_jetpack_timer = maxf(0.0, _jetpack_timer - delta)
 		if input_dir.length_squared() > 0.01:
 			_jetpack_dir = _jetpack_dir.lerp(input_dir, minf(delta * 6.5, 1.0)).normalized()
 		var jet_lvl := maxf(1.0, float(get_item_level(GameConfig.ItemType.JETPACK)))
 		velocity_xy = _jetpack_dir * (GameConfig.JETPACK_SPEED + (jet_lvl - 1.0) * 45.0)
-		var target_z := GameConfig.JETPACK_CRUISE_Z + (jet_lvl - 1.0) * 6.0
+		var target_z := ground_z + GameConfig.JETPACK_CRUISE_Z + (jet_lvl - 1.0) * 6.0
 		z_height = lerpf(z_height, target_z, minf(delta * 14.0, 1.0))
 		z_velocity = 0.0
 	elif _dash_timer > 0.0:
@@ -591,36 +612,87 @@ func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2, room
 			_slip_vel = desired_vel
 			velocity_xy = desired_vel + _spring_horiz_vel
 		_spring_horiz_vel = _spring_horiz_vel.move_toward(Vector2.ZERO, delta * 680.0)
+
+	if not jetting and (physics != null or not dashing):
 		z_velocity -= GameConfig.GRAVITY * delta
 		z_height += z_velocity * delta
-		if z_height <= 0.0:
-			z_height = 0.0
-			if _was_airborne and absf(z_velocity) > 160.0:
-				_squash = Vector2(1.28, 0.74)
-				land_impact.emit(global_position, clampf(absf(z_velocity) / 700.0, 0.35, 1.0))
-			z_velocity = 0.0
+		if supported:
+			_land_on_ground()
+		else:
+			z_height = maxf(0.0, z_height)
 
 	var total_vel := velocity_xy + _knockback_vel + _env_force
 	_knockback_vel = _knockback_vel.move_toward(Vector2.ZERO, delta * 1450.0)
 
-	var next_pos := global_position
-	# 黄金战车也不再无脑穿矮障，必须走位绕柱或借助弹簧/喷气！
-	var skip_low_obstacles := is_airborne()
-	next_pos.x += total_vel.x * delta
-	next_pos = _resolve_room_bounds(next_pos, room_rect)
-	if not skip_low_obstacles:
-		next_pos = _resolve_obstacles(next_pos, obstacles, true)
+	if physics != null:
+		_move_on_terrain(physics, total_vel * delta, delta, jetting)
+	else:
+		var next_pos := global_position
+		# 黄金战车也不再无脑穿矮障，必须走位绕柱或借助弹簧/喷气！
+		var skip_low_obstacles := z_height >= GameConfig.JUMP_CLEAR_Z
+		next_pos.x += total_vel.x * delta
+		next_pos = _resolve_room_bounds(next_pos, room_rect)
+		if not skip_low_obstacles:
+			next_pos = _resolve_obstacles(next_pos, obstacles, true)
 
-	next_pos.y += total_vel.y * delta
-	next_pos = _resolve_room_bounds(next_pos, room_rect)
-	if not skip_low_obstacles:
-		next_pos = _resolve_obstacles(next_pos, obstacles, false)
+		next_pos.y += total_vel.y * delta
+		next_pos = _resolve_room_bounds(next_pos, room_rect)
+		if not skip_low_obstacles:
+			next_pos = _resolve_obstacles(next_pos, obstacles, false)
 
-	global_position = next_pos
-	_was_airborne = z_height > 4.0
+		global_position = next_pos
+	_was_airborne = is_airborne()
 
 	_update_trail(delta, _jetpack_timer > 0.0 or _dash_timer > 0.0 or is_tank_active() or _spring_horiz_vel.length() > 140.0)
 	queue_redraw()
+
+
+func _land_on_ground() -> void:
+	if z_height <= ground_z:
+		z_height = ground_z
+		if _was_airborne and absf(z_velocity) > 160.0:
+			_squash = Vector2(1.28, 0.74)
+			land_impact.emit(global_position, clampf(absf(z_velocity) / 700.0, 0.35, 1.0))
+		z_velocity = 0.0
+
+
+func _move_on_terrain(physics: WorldPhysics, movement: Vector2, delta: float, jetting: bool) -> void:
+	var ignore_pit := jetting or is_tank_active() or z_velocity > 0.0
+	var result := physics.sweep(
+		global_position, global_position + movement, z_height, GameConfig.PLAYER_RADIUS, ignore_pit
+	)
+	global_position = result.pos
+	var over_pit: bool = physics.sample(global_position).is_pit
+	_shadow_visibility = move_toward(_shadow_visibility, 0.0 if over_pit else 1.0, delta * GameConfig.PIT_SHADOW_FADE_SPEED)
+	if result.fell_in_pit and hp > 0:
+		_recover_from_pit(physics, result.zone)
+	elif not over_pit:
+		ground_z = result.surface_z
+		_land_on_ground()
+	else:
+		# 坑内没有支撑，重力持续积分到坠落阈值。
+		ground_z = 0.0
+
+
+func _recover_from_pit(physics: WorldPhysics, zone: int) -> void:
+	var old_pos := global_position
+	global_position = physics.safe_point(old_pos, zone, GameConfig.PLAYER_RADIUS)
+	ground_z = physics.sample(global_position).surface_z
+	z_height = ground_z
+	z_velocity = 0.0
+	velocity_xy = Vector2.ZERO
+	_knockback_vel = Vector2.ZERO
+	_spring_horiz_vel = Vector2.ZERO
+	_slip_vel = Vector2.ZERO
+	_dash_timer = 0.0
+	_shadow_visibility = 1.0
+	_invuln_timer = GameConfig.PIT_FALL_INVULN
+	hp = maxi(0, hp - GameConfig.PIT_DAMAGE)
+	hp_changed.emit(hp, max_hp)
+	fell_in_pit.emit(zone, old_pos)
+	if hp == 0:
+		_controls_enabled = false
+		died.emit()
 
 
 func _handle_input() -> void:
@@ -761,10 +833,10 @@ func _draw() -> void:
 		draw_circle(local_p + Vector2(0, -10), (22.0 if is_tank_active() else 14.0) * float(t["life"]), Color(c.r, c.g, c.b, alpha))
 
 	# 地面阴影（严格居中对齐碰撞圆心 y=10.0）
-	var shadow_scale := clampf(1.0 - z_height / 190.0, 0.36, 1.0)
-	var shadow_alpha := GameConfig.COLOR_SHADOW.a * shadow_scale
+	var shadow_scale := clampf(1.0 - (z_height - ground_z) / 190.0, 0.36, 1.0)
+	var shadow_alpha := GameConfig.COLOR_SHADOW.a * shadow_scale * _shadow_visibility
 	var base_r := GameConfig.TANK_RADIUS if is_tank_active() else GameConfig.PLAYER_RADIUS
-	draw_set_transform(Vector2(0.0, 10.0), 0.0, Vector2(shadow_scale, shadow_scale * 0.56))
+	draw_set_transform(Vector2(0.0, 10.0 - ground_z), 0.0, Vector2(shadow_scale, shadow_scale * 0.56))
 	draw_circle(Vector2.ZERO, base_r * 1.12, Color(0.03, 0.03, 0.08, shadow_alpha))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
@@ -795,7 +867,7 @@ func _draw() -> void:
 	# 弹簧挂件（严格居中在角色脚底 y=7.0..12.0，跟随跳跃）
 	if get_item_level(GameConfig.ItemType.SPRING_BOOTS) > 0:
 		var coil_w := 12.0
-		var coil_y := 6.0 if z_height > 4.0 else 5.0
+		var coil_y := 6.0 if is_airborne() else 5.0
 		draw_line(Vector2(-coil_w, coil_y), Vector2(coil_w, coil_y + 3.0), GameConfig.COLOR_SPRING, 3.0)
 		draw_line(Vector2(coil_w, coil_y + 3.0), Vector2(-coil_w, coil_y + 6.0), GameConfig.COLOR_SPRING, 3.0)
 
