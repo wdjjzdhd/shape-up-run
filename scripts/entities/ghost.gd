@@ -23,6 +23,10 @@ enum GhostState {
 	FLEE,
 }
 
+var ground_z: float = 0.0
+var z_height: float = 0.0
+var _fall_speed := 0.0
+var _spawn_checked := false
 var ghost_type: int = GameConfig.GhostType.WRAITH
 var is_mini: bool = false # 分裂出来的迷你小鬼（不会二次分裂）
 
@@ -72,12 +76,19 @@ func setup_ghost(
 	extra_speed: float,
 	spawn_delay: float,
 	gtype: int = GameConfig.GhostType.WRAITH,
-	mini_spawn: bool = false
+	mini_spawn: bool = false,
+	physics: WorldPhysics = null
 ) -> void:
 	global_position = start_pos
 	ghost_type = gtype
 	is_mini = mini_spawn
 	shape_level = maxi(1, level)
+	_spawn_checked = false
+	ground_z = 0.0
+	z_height = 0.0
+	_fall_speed = 0.0
+	if physics != null and physics.is_configured():
+		_place_safely(physics, start_pos)
 
 	var base_hp := GameConfig.GHOST_BASE_HP + float(shape_level - 1) * GameConfig.GHOST_HP_PER_LEVEL
 	match ghost_type:
@@ -213,6 +224,16 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 		queue_redraw()
 		return
 
+	var physics := room_view.physics if room_view != null else null
+	if physics != null and physics.is_configured():
+		if not _spawn_checked:
+			_place_safely(physics, global_position)
+	else:
+		physics = null
+		ground_z = 0.0
+		z_height = 0.0
+		_spawn_checked = false
+
 	if _spawn_delay > 0.0:
 		_spawn_delay = maxf(0.0, _spawn_delay - delta)
 		queue_redraw()
@@ -226,7 +247,11 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 		_knock_vel = _knock_vel.move_toward(Vector2.ZERO, delta * decel)
 		var slammed := false
 		var r := get_radius() * 0.72
-		if room_view != null:
+		if physics != null:
+			slammed = _sweep_motion(physics, prev_pos, delta)
+			if is_dead:
+				return
+		elif room_view != null:
 			var clamped := room_view.clamp_entity_pos(global_position, r)
 			if clamped.distance_to(global_position) > 0.5:
 				global_position = clamped
@@ -238,7 +263,7 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 			if global_position.y <= room_rect.position.y + r or global_position.y >= room_rect.end.y - r:
 				global_position.y = clampf(global_position.y, room_rect.position.y + r, room_rect.end.y - r)
 				slammed = true
-		if not slammed:
+		if physics == null and not slammed:
 			for obs in obstacles:
 				if obs.grow(r * 0.7).has_point(global_position):
 					global_position = prev_pos
@@ -257,14 +282,22 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 
 	if _freeze_timer > 0.0:
 		_freeze_timer = maxf(0.0, _freeze_timer - delta)
+		if physics != null:
+			_sweep_motion(physics, global_position, delta)
 		queue_redraw()
 		return
 
 	# 追猎目标：玩家
 	var target_pos := player.global_position
+	var prev_pos := global_position
+	var r_bound := get_radius() * GameConfig.GHOST_COLLISION_SCALE
+	if physics != null and not player.is_tank_active():
+		target_pos = physics.next_waypoint(global_position, target_pos, r_bound)
 	var to_target := target_pos - global_position
-	var dist := to_target.length()
-	var dir_to_target := to_target.normalized() if dist > 1.0 else Vector2.UP
+	var dist := global_position.distance_to(player.global_position)
+	var dir_to_target := to_target.normalized()
+	if physics == null and dist <= 1.0:
+		dir_to_target = Vector2.UP
 	if absf(dir_to_target.x) > 0.14:
 		_face_left = dir_to_target.x < 0.0
 
@@ -303,11 +336,20 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 	else:
 		if state == GhostState.FLEE:
 			state = GhostState.CHASE
-		_step_ai(delta, player, room_rect, base_speed, dist, dir_to_target)
+		var blinking := state == GhostState.BLINK_WINDUP
+		_step_ai(delta, player, room_rect, base_speed, dist, dir_to_target, physics)
+		if physics != null:
+			if blinking:
+				prev_pos = global_position
+			else:
+				global_position = prev_pos + (global_position - prev_pos).limit_length(to_target.length())
 
 	global_position += _env_force * delta
-	var r_bound := get_radius() * 0.7
-	if room_view != null:
+	if physics != null:
+		_sweep_motion(physics, prev_pos, delta)
+		if is_dead:
+			return
+	elif room_view != null:
 		global_position = room_view.clamp_entity_pos(global_position, r_bound)
 	else:
 		global_position.x = clampf(global_position.x, room_rect.position.x + r_bound, room_rect.end.x - r_bound)
@@ -315,7 +357,10 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 
 	# 碰撞互动：黄金战车冲撞伤害（带冷却+撞退，不再一帧秒光盾鬼）
 	var touch_dist := get_radius() + (GameConfig.TANK_RADIUS if player.is_tank_active() else GameConfig.PLAYER_RADIUS * 0.78)
-	if not player.is_airborne() and global_position.distance_to(player.global_position) <= touch_dist:
+	var touching := global_position.distance_to(player.global_position) <= touch_dist
+	if touching and physics != null:
+		touching = not physics.is_line_blocked(global_position, player.global_position)
+	if touching and not player.is_airborne():
 		if player.is_tank_active():
 			if _tank_hit_cd <= 0.0:
 				_tank_hit_cd = GameConfig.TANK_TOUCH_COOLDOWN
@@ -331,7 +376,31 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 	queue_redraw()
 
 
-func _step_ai(delta: float, player: PlayerEntity, room_rect: Rect2, base_speed: float, dist: float, dir_to_player: Vector2) -> void:
+func _place_safely(physics: WorldPhysics, pos: Vector2) -> void:
+	global_position = physics.safe_point(pos, physics.sample(pos).zone, get_radius() * GameConfig.GHOST_COLLISION_SCALE)
+	ground_z = physics.sample(global_position).surface_z
+	z_height = ground_z
+	_fall_speed = 0.0
+	_spawn_checked = true
+
+
+func _sweep_motion(physics: WorldPhysics, origin: Vector2, delta: float) -> bool:
+	var radius := get_radius() * GameConfig.GHOST_COLLISION_SCALE
+	var result := physics.sweep(origin, global_position, z_height, radius)
+	global_position = result.pos
+	ground_z = result.surface_z
+	_fall_speed += GameConfig.GRAVITY * delta
+	z_height = maxf(ground_z, z_height - _fall_speed * delta)
+	if z_height == ground_z:
+		_fall_speed = 0.0
+	if result.fell_in_pit or (z_height <= GameConfig.PIT_DROP_Z_THRESHOLD and physics.sample(global_position).is_pit):
+		_slam_armed = false
+		take_damage(GameConfig.PIT_KO_DAMAGE, "PIT KO!", true)
+		return false
+	return result.hit_kind != MapSchema.HitKind.NONE
+
+
+func _step_ai(delta: float, player: PlayerEntity, room_rect: Rect2, base_speed: float, dist: float, dir_to_player: Vector2, physics: WorldPhysics) -> void:
 	match state:
 		GhostState.CHASE:
 			var perp := Vector2(-dir_to_player.y, dir_to_player.x)
@@ -358,6 +427,8 @@ func _step_ai(delta: float, player: PlayerEntity, room_rect: Rect2, base_speed: 
 					_blink_target = player.global_position + offset
 					_blink_target.x = clampf(_blink_target.x, room_rect.position.x + 48.0, room_rect.end.x - 48.0)
 					_blink_target.y = clampf(_blink_target.y, room_rect.position.y + 48.0, room_rect.end.y - 48.0)
+					if physics != null:
+						_blink_target = physics.safe_point(_blink_target, physics.sample(_blink_target).zone, get_radius() * GameConfig.GHOST_COLLISION_SCALE)
 					telegraph_started.emit()
 		GhostState.TELEGRAPH:
 			_state_timer -= delta
@@ -368,6 +439,8 @@ func _step_ai(delta: float, player: PlayerEntity, room_rect: Rect2, base_speed: 
 				_state_timer = GameConfig.GHOST_CHARGE_DURATION
 		GhostState.CHARGE:
 			var charge_spd := GameConfig.GHOST_CHARGE_SPEED + float(shape_level - 1) * 28.0
+			if physics != null:
+				_charge_dir = dir_to_player
 			global_position += _charge_dir * charge_spd * delta
 			_state_timer -= delta
 			if _state_timer <= 0.0:
@@ -385,7 +458,10 @@ func _step_ai(delta: float, player: PlayerEntity, room_rect: Rect2, base_speed: 
 		GhostState.BLINK_WINDUP:
 			_state_timer -= delta
 			if _state_timer <= 0.0:
-				global_position = _blink_target
+				if physics != null:
+					_place_safely(physics, _blink_target)
+				else:
+					global_position = _blink_target
 				blink_performed.emit(global_position)
 				blink_land_wave.emit(global_position, GameConfig.BLINKER_LAND_WAVE_RADIUS)
 				state = GhostState.RECOVER
@@ -408,7 +484,7 @@ func _update_trail(delta: float, emit_new: bool) -> void:
 			_trail_timer = 0.03
 			var col := GameConfig.get_ghost_type_color(ghost_type)
 			_trail.append({
-				"pos": global_position,
+				"pos": global_position + Vector2.UP * z_height,
 				"life": 1.0,
 				"color": col,
 			})
@@ -447,7 +523,7 @@ func _draw() -> void:
 	var r := get_radius()
 
 	# 地面阴影（紧扣碰撞圆心）
-	draw_set_transform(Vector2(0.0, 12.0), 0.0, Vector2(1.0, 0.50))
+	draw_set_transform(Vector2(0.0, 12.0 - ground_z), 0.0, Vector2(1.0, 0.50))
 	draw_circle(Vector2.ZERO, r * 1.05, Color(0.08, 0.01, 0.06, 0.45))
 
 	var scale_pulse := 1.0 + (0.12 if (state == GhostState.TELEGRAPH or state == GhostState.BLINK_WINDUP) else 0.0)
@@ -471,10 +547,10 @@ func _draw() -> void:
 	if _spawn_delay > 0.0:
 		var progress := 1.0 - clampf(_spawn_delay / _spawn_delay_max, 0.0, 1.0)
 		var ring_r := lerpf(r * 2.4, r * 1.1, progress)
-		draw_set_transform(Vector2(0.0, 10.0), 0.0, Vector2(1.0, 0.56))
+		draw_set_transform(Vector2(0.0, 10.0 - ground_z), 0.0, Vector2(1.0, 0.56))
 		draw_arc(Vector2.ZERO, ring_r, 0.0, TAU, 32, Color(base_col.r, base_col.g, base_col.b, 0.38 + progress * 0.55), 3.5)
 
-	draw_set_transform(Vector2(shake_x, hover), 0.0, Vector2(scale_pulse, scale_pulse))
+	draw_set_transform(Vector2(shake_x, hover - z_height), 0.0, Vector2(scale_pulse, scale_pulse))
 
 	# 升级像素 spritesheet 动画绘制（彻底告别几何塑料块！）
 	var drew_sprite := false
@@ -522,6 +598,6 @@ func _draw() -> void:
 	# 受伤后（或盾鬼常驻）在头顶显示清晰像素血条
 	if hp < max_hp or ghost_type == GameConfig.GhostType.BRUTE:
 		var bar_w := 60.0 if ghost_type == GameConfig.GhostType.BRUTE else 48.0
-		var bar_y := -r * 2.7 - 20.0 + hover
+		var bar_y := -r * 2.7 - 20.0 + hover - z_height
 		draw_rect(Rect2(-bar_w * 0.5 - 1, bar_y - 1, bar_w + 2, 8.0), Color("#100e1c"))
 		draw_rect(Rect2(-bar_w * 0.5, bar_y, bar_w * clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0), 6.0), base_col)
