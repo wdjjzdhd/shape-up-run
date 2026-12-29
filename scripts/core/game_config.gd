@@ -1,0 +1,429 @@
+class_name GameConfig
+extends RefCounted
+
+## 统一配置中心：收口所有调色板、2.5D 房间尺寸、物理数值、道具与门类型。
+## 后续替换美术资产（Gemini 生图 / itch.io 素材）时，保持逻辑契约不变即可。
+
+# 视口与 2.5D 斜俯视开放大厅几何（世界坐标系，大于单屏，配合 Camera2D 平滑跟随）
+const VIEWPORT_SIZE := Vector2(1280.0, 720.0)
+const ROOM_RECT := Rect2(0.0, 0.0, 2048.0, 1344.0)
+const WORLD_BG_MARGIN := 900.0
+const WALL_FACE_HEIGHT := 92.0   # 北墙立面高度（营造 3/4 斜俯视纵深感）
+const WALL_THICKNESS := 42.0     # 墙顶厚度
+const GRID_TILE_SIZE := 96.0
+const JUMP_CLEAR_Z := 18.0       # Z 轴超过该高度即可越过矮障、地刺与泥沼
+const CAMERA_LERP_SPEED := 7.5
+const CAMERA_LOOK_AHEAD := 62.0
+const CAMERA_ZOOM := Vector2(0.95, 0.95)
+
+# 物理与角色基础参数
+const GRAVITY := 1550.0
+const PLAYER_RADIUS := 20.0
+const PLAYER_BASE_SPEED := 290.0
+const PLAYER_MAX_HP := 3
+const PLAYER_INVULN_TIME := 1.15
+const PLAYER_DASH_SPEED := 640.0
+const PLAYER_DASH_DURATION := 0.16
+const PLAYER_DASH_COOLDOWN := 1.05
+const PLAYER_HIT_KNOCKBACK := 420.0
+
+# 主动逃生道具类型常量（Space）
+enum ItemType {
+	NONE,
+	SPRING_BOOTS,
+	JETPACK,
+	FREEZE_BOMB,
+}
+
+# 主动反击武器类型常量（鼠标左键）
+enum WeaponType {
+	NONE,
+	BARRETT,
+	PAN,
+	GOLDEN_TANK,
+	BEADS,       # 功德佛珠炮（高速弹跳连射）
+	DECOY_BOMB,  # 嘲讽弹簧纸人（聚怪自爆）
+}
+
+# 门类型常量（边跑边撞选房）
+enum DoorType {
+	SPRING,
+	JETPACK,
+	FREEZE,
+	BARRETT,
+	PAN,
+	TANK,
+	BEADS,
+	DECOY,
+	TREASURE,
+	MYSTERY,
+	REST,
+}
+
+# 反击武器数值与质变参数（Lv3 / Lv5 触发机制质变！）
+const WEAPON_SWITCH_DELAY := 0.16 # 切换武器时的极短防误连硬直
+const BARRETT_COOLDOWN := 2.45
+const BARRETT_DAMAGE := 120.0
+const BARRETT_ARMOR_PIERCE_MULT := 1.45 # 对重装盾鬼破甲暴击倍率
+const BARRETT_RECOIL := 640.0
+const BARRETT_RANGE := 2400.0
+const BARRETT_BEAM_HALF_WIDTH := 20.0
+const BARRETT_LV3_BLAST_RADIUS := 115.0
+const BARRETT_LV3_BLAST_DAMAGE := 58.0
+
+const PAN_COOLDOWN := 0.85
+const PAN_DAMAGE := 44.0
+const PAN_CRIT_DAMAGE := 80.0 # 拍中扑击/蓄力鬼暴击
+const PAN_RANGE := 134.0
+const PAN_ARC_COS := 0.15 # 约 162° 大扇形拍面
+const PAN_KNOCKBACK := 940.0
+const PAN_SLAM_DAMAGE := 72.0 # 撞墙或撞其他鬼的连环爆炸伤害
+const PAN_LV5_SLAM_AOE := 125.0
+
+# 功德佛珠炮（弹跳连射）
+const BEADS_COOLDOWN := 0.92
+const BEADS_DAMAGE := 30.0
+const BEADS_SPEED := 760.0
+const BEADS_RADIUS := 10.0
+const BEADS_LIFE := 2.2
+const BEADS_KNOCKBACK := 310.0
+
+# 嘲讽弹簧纸人（聚怪自爆）
+const DECOY_COOLDOWN := 6.6
+const DECOY_THROW_DIST := 260.0
+const DECOY_FUSE_TIME := 1.85
+const DECOY_TAUNT_RADIUS := 360.0
+const DECOY_BLAST_RADIUS := 190.0
+const DECOY_BLAST_DAMAGE := 118.0
+const DECOY_LV3_FREEZE := 1.35
+
+# 黄金战车平衡：短持续、长冷却、结束后才转 CD、Lv3 磁吸电击、Lv5 结束震波
+const TANK_COOLDOWN := 16.0
+const TANK_COOLDOWN_STEP := 1.0
+const TANK_COOLDOWN_MIN := 12.0
+const TANK_DURATION := 3.0
+const TANK_DURATION_STEP := 0.35
+const TANK_SPEED_BONUS := 95.0
+const TANK_RADIUS := 32.0
+const TANK_TOUCH_DAMAGE := 98.0
+const TANK_TOUCH_COOLDOWN := 0.45
+const TANK_LV3_ZAP_RADIUS := 125.0
+const TANK_LV3_ZAP_DAMAGE := 28.0
+const TANK_LV5_END_BLAST := 200.0
+
+# 差异化女鬼类型
+enum GhostType {
+	WRAITH,   # 绯红怨鬼：追猎 + 预警扑击
+	BLINKER,  # 幽紫闪现鬼：落点预警瞬移突袭
+	BRUTE,    # 暗绿重装盾鬼：高血减伤留泥沼（巴雷特/撞墙破甲）
+	SPLITTER, # 柠檬分裂小鬼：移速快血薄，常规击杀分裂成 2 只迷你鬼
+}
+
+# 多女鬼基础参数（整体略微强化压迫感）
+const GHOST_BASE_HP := 104.0
+const GHOST_HP_PER_LEVEL := 26.0
+const GHOST_MAX_COUNT := 6
+const GHOST_FLEE_SPEED_MULT := 0.90
+const GHOST_SLAM_MIN_SPEED := 360.0
+
+const BLINKER_COOLDOWN := 3.55
+const BLINKER_TELEGRAPH := 0.68
+const BLINKER_LAND_WAVE_RADIUS := 92.0
+const BRUTE_MUD_INTERVAL := 2.05
+const BRUTE_MUD_SIZE := Vector2(126.0, 82.0)
+const BRUTE_MUD_LIFE := 6.0
+const BRUTE_PAN_RESIST := 0.55
+
+# 主动道具数值
+const SPRING_COOLDOWN := 2.4
+const SPRING_Z_VELOCITY := 640.0
+const SPRING_HORIZ_SPEED := 520.0
+const SPRING_PAD_Z_VELOCITY := 700.0
+const SPRING_PAD_HORIZ_BOOST := 560.0
+const SPRING_PAD_RADIUS := 30.0
+
+const JETPACK_COOLDOWN := 3.2
+const JETPACK_DURATION := 0.58
+const JETPACK_SPEED := 610.0
+const JETPACK_CRUISE_Z := 46.0
+
+const FREEZE_COOLDOWN := 4.4
+const FREEZE_RADIUS := 220.0
+const FREEZE_DURATION := 2.4
+
+# 地面机关与障碍
+const OBSTACLE_HEIGHT := 26.0
+const SPIKE_DAMAGE_RADIUS := 22.0
+const MUD_SLOW_FACTOR := 0.48
+const LOCK_PAD_RADIUS := 30.0
+const PICKUP_RADIUS := 20.0
+const DOOR_WIDTH := 196.0
+const DOOR_HEIGHT := 84.0
+const DOOR_TRIGGER_DEPTH := 56.0
+
+# 女鬼追逐与进化参数（小幅上调压迫感，配合 5 把武器与质变成长）
+const GHOST_BASE_RADIUS := 24.0
+const GHOST_BASE_SPEED := 166.0
+const GHOST_SPEED_PER_ROOM := 13.5
+const GHOST_MAX_BASE_SPEED := 348.0
+const GHOST_CHARGE_MIN_DIST := 190.0
+const GHOST_CHARGE_MAX_DIST := 560.0
+const GHOST_CHARGE_COOLDOWN := 3.35
+const GHOST_CHARGE_TELEGRAPH := 0.56
+const GHOST_CHARGE_DURATION := 0.45
+const GHOST_CHARGE_SPEED := 535.0
+const GHOST_DANGER_DIST := 300.0
+const GHOST_SPAWN_MIN_DIST := 460.0   # 出生时与玩家的最短安全距离（严禁贴脸秒杀）
+const GHOST_SPAWN_DELAY_FIRST := 1.40 # 首房开局女鬼现身延迟
+const GHOST_SPAWN_DELAY_ROOM := 1.05  # 切房后女鬼破门现身延迟
+
+# 通关与房间流程节奏
+const VICTORY_ROOM_COUNT := 15
+const ROOM_UNLOCK_FALLBACK_TIME := 11.0 # 大地图坚持 11 秒也会自动开启选房门
+const ROOM_TRANSITION_FLASH := 0.28
+const MAX_DOORS_PER_ROOM := 3
+const MIN_DOORS_PER_ROOM := 2
+const MINIMAP_SIZE := Vector2(180.0, 118.0)
+
+# 统一语义色板（灰盒阶段即保持高对比与一致视觉语言）
+const COLOR_BG := Color("#0f1020")
+const COLOR_FLOOR_A := Color("#23263d")
+const COLOR_FLOOR_B := Color("#292d47")
+const COLOR_FLOOR_BORDER := Color("#3a4063")
+const COLOR_WALL_TOP := Color("#17192c")
+const COLOR_WALL_FACE := Color("#313659")
+const COLOR_WALL_TRIM := Color("#4c5482")
+const COLOR_SHADOW := Color(0.03, 0.03, 0.08, 0.46)
+
+const COLOR_PLAYER := Color("#eef7ff")
+const COLOR_PLAYER_ACCENT := Color("#4be3ff")
+const COLOR_PLAYER_HURT := Color("#ff5b77")
+
+const COLOR_GHOST := Color("#ff2e7a")
+const COLOR_GHOST_CORE := Color("#ffe0ee")
+const COLOR_GHOST_BLINKER := Color("#b56bff")
+const COLOR_GHOST_BRUTE := Color("#2ecc71")
+const COLOR_GHOST_SPLITTER := Color("#d8f34f")
+const COLOR_GHOST_FROZEN := Color("#7ee4ff")
+const COLOR_GHOST_TELEGRAPH := Color("#ffcf40")
+
+const COLOR_SPRING := Color("#ffaa2b")
+const COLOR_JETPACK := Color("#28e5ff")
+const COLOR_FREEZE := Color("#7ce8ff")
+const COLOR_BARRETT := Color("#ff6b35")
+const COLOR_PAN := Color("#f4a261")
+const COLOR_TANK := Color("#ffe033")
+const COLOR_BEADS := Color("#ff5de1")
+const COLOR_DECOY := Color("#5ef2d6")
+const COLOR_GHOST_FLEE := Color("#6b8cff")
+const COLOR_OBSTACLE_TOP := Color("#545b86")
+const COLOR_OBSTACLE_SIDE := Color("#2e3352")
+const COLOR_SPIKE := Color("#ff4769")
+const COLOR_MUD := Color("#3b2854")
+const COLOR_LOCK_IDLE := Color("#f5c842")
+const COLOR_LOCK_ACTIVE := Color("#4ef29b")
+
+const COLOR_DOOR_LOCKED := Color("#393e5c")
+const COLOR_DOOR_TREASURE := Color("#ffd23f")
+const COLOR_DOOR_MYSTERY := Color("#b76eff")
+const COLOR_DOOR_REST := Color("#42e695")
+const COLOR_DANGER_VIGNETTE := Color(1.0, 0.12, 0.34, 0.55)
+const COLOR_TEXT_MAIN := Color("#f6f8ff")
+const COLOR_TEXT_SUB := Color("#b5bdd9")
+const COLOR_HUD_PANEL := Color(0.08, 0.09, 0.18, 0.80)
+
+
+static func get_item_name(item: int) -> String:
+	match item:
+		ItemType.SPRING_BOOTS:
+			return "弹簧鞋"
+		ItemType.JETPACK:
+			return "喷气背包"
+		ItemType.FREEZE_BOMB:
+			return "冰霜烟雾"
+		_:
+			return "空"
+
+
+static func get_item_color(item: int) -> Color:
+	match item:
+		ItemType.SPRING_BOOTS:
+			return COLOR_SPRING
+		ItemType.JETPACK:
+			return COLOR_JETPACK
+		ItemType.FREEZE_BOMB:
+			return COLOR_FREEZE
+		_:
+			return COLOR_TEXT_SUB
+
+
+static func get_weapon_name(weapon: int) -> String:
+	match weapon:
+		WeaponType.BARRETT:
+			return "巴雷特"
+		WeaponType.PAN:
+			return "平底锅"
+		WeaponType.GOLDEN_TANK:
+			return "黄金战车"
+		WeaponType.BEADS:
+			return "佛珠炮"
+		WeaponType.DECOY_BOMB:
+			return "纸人弹"
+		_:
+			return "未装备"
+
+
+static func get_weapon_color(weapon: int) -> Color:
+	match weapon:
+		WeaponType.BARRETT:
+			return COLOR_BARRETT
+		WeaponType.PAN:
+			return COLOR_PAN
+		WeaponType.GOLDEN_TANK:
+			return COLOR_TANK
+		WeaponType.BEADS:
+			return COLOR_BEADS
+		WeaponType.DECOY_BOMB:
+			return COLOR_DECOY
+		_:
+			return COLOR_TEXT_SUB
+
+
+static func get_weapon_evo_label(weapon: int, level: int) -> String:
+	if level == 3:
+		match weapon:
+			WeaponType.BARRETT:
+				return "质变·爆裂穿甲!"
+			WeaponType.PAN:
+				return "质变·月牙震荡锅!"
+			WeaponType.GOLDEN_TANK:
+				return "质变·磁吸电弧!"
+			WeaponType.BEADS:
+				return "质变·雷火减速珠!"
+			WeaponType.DECOY_BOMB:
+				return "质变·冰火纸人!"
+	elif level == 5:
+		match weapon:
+			WeaponType.BARRETT:
+				return "终极·三轨毁灭狙!"
+			WeaponType.PAN:
+				return "终极·全垒打核爆!"
+			WeaponType.GOLDEN_TANK:
+				return "终极·退变金波!"
+			WeaponType.BEADS:
+				return "终极·五连万珠!"
+			WeaponType.DECOY_BOMB:
+				return "终极·双生纸人!"
+	return ""
+
+
+static func get_ghost_type_color(gtype: int) -> Color:
+	match gtype:
+		GhostType.BLINKER:
+			return COLOR_GHOST_BLINKER
+		GhostType.BRUTE:
+			return COLOR_GHOST_BRUTE
+		GhostType.SPLITTER:
+			return COLOR_GHOST_SPLITTER
+		_:
+			return COLOR_GHOST
+
+
+static func get_ghost_type_name(gtype: int) -> String:
+	match gtype:
+		GhostType.BLINKER:
+			return "闪现鬼"
+		GhostType.BRUTE:
+			return "盾鬼"
+		GhostType.SPLITTER:
+			return "分裂鬼"
+		_:
+			return "怨鬼"
+
+
+static func get_door_meta(door_type: int) -> Dictionary:
+	match door_type:
+		DoorType.SPRING:
+			return {
+				"label": "弹簧门",
+				"sub": "跳远+1",
+				"icon": "SPRING",
+				"color": COLOR_SPRING,
+			}
+		DoorType.JETPACK:
+			return {
+				"label": "喷气门",
+				"sub": "飞冲+1",
+				"icon": "JET",
+				"color": COLOR_JETPACK,
+			}
+		DoorType.FREEZE:
+			return {
+				"label": "冰雾门",
+				"sub": "控场+1",
+				"icon": "ICE",
+				"color": COLOR_FREEZE,
+			}
+		DoorType.BARRETT:
+			return {
+				"label": "大狙门",
+				"sub": "巴雷特+1",
+				"icon": "SNIPER",
+				"color": COLOR_BARRETT,
+			}
+		DoorType.PAN:
+			return {
+				"label": "球拍门",
+				"sub": "平底锅+1",
+				"icon": "PAN",
+				"color": COLOR_PAN,
+			}
+		DoorType.TANK:
+			return {
+				"label": "战车门",
+				"sub": "反转碾压",
+				"icon": "TANK",
+				"color": COLOR_TANK,
+			}
+		DoorType.BEADS:
+			return {
+				"label": "佛珠门",
+				"sub": "弹跳连射",
+				"icon": "BEAD",
+				"color": COLOR_BEADS,
+			}
+		DoorType.DECOY:
+			return {
+				"label": "纸人门",
+				"sub": "嘲讽爆破",
+				"icon": "DOLL",
+				"color": COLOR_DECOY,
+			}
+		DoorType.TREASURE:
+			return {
+				"label": "宝箱门",
+				"sub": "高危·强升",
+				"icon": "GEM",
+				"color": COLOR_DOOR_TREASURE,
+			}
+		DoorType.MYSTERY:
+			return {
+				"label": "未知门",
+				"sub": "随机事件",
+				"icon": "?",
+				"color": COLOR_DOOR_MYSTERY,
+			}
+		DoorType.REST:
+			return {
+				"label": "修整门",
+				"sub": "回血·鬼变强",
+				"icon": "+",
+				"color": COLOR_DOOR_REST,
+			}
+		_:
+			return {
+				"label": "未知",
+				"sub": "",
+				"icon": "?",
+				"color": COLOR_TEXT_SUB,
+			}

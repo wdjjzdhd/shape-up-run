@@ -1,0 +1,13 @@
+# Godot 4+ 忽略规则
+.godot/
+*.translation
+*.import.cache
+export_presets.cfg
+builds/
+web_export/
+
+# 本地草稿区与系统文件
+.scratch/
+.DS_Store
+Thumbs.db
+*.tmp
