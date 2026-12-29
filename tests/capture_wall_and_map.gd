@@ -40,6 +40,9 @@ func _capture() -> void:
 	var door_types: Array[int] = [GameConfig.DoorType.BARRETT, GameConfig.DoorType.SPRING, GameConfig.DoorType.MYSTERY]
 	for item in theme_shots:
 		rv.load_theme_layout(int(item[0]), "normal", door_types)
+		p.place_in_room(rv.get_player_spawn_pos())
+		p.hp = GameConfig.PLAYER_MAX_HP
+		main._fx.clear_all()
 		main._snap_camera(GameConfig.ROOM_RECT.get_center())
 		main._sync_hud_state()
 		await _wait_frames(4)

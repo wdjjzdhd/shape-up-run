@@ -280,10 +280,21 @@ static func _draw_outer_shell(canvas: CanvasItem, font: Font, theme_id: int, pal
 			canvas.draw_rect(Rect2(cx - 56.0, br.position.y - 62.0, 112.0, 68.0), INK)
 			canvas.draw_rect(Rect2(cx - 44.0, br.position.y - 50.0, 88.0, 48.0), Color("#c6d6e6"))
 		MapCatalog.ThemeId.CLOCK:
-			# 顶部黄铜怀表表冠
-			var cx := br.get_center().x
-			canvas.draw_rect(Rect2(cx - 58.0, br.position.y - 70.0, 116.0, 68.0), INK)
-			canvas.draw_rect(Rect2(cx - 46.0, br.position.y - 58.0, 92.0, 46.0), Color("#e8b948"))
+			# 大圆形怀表表圈 + 罗马数字刻度 + 顶部黄铜表冠（r=820 完整收纳于表盘框内）
+			var cc := br.get_center()
+			canvas.draw_rect(Rect2(cc.x - 64.0, br.position.y - 76.0, 128.0, 74.0), INK)
+			canvas.draw_rect(Rect2(cc.x - 50.0, br.position.y - 62.0, 100.0, 50.0), Color("#e8b948"))
+			canvas.draw_arc(cc, 820.0, 0.0, TAU, 72, INK, 24.0)
+			canvas.draw_arc(cc, 820.0, 0.0, TAU, 72, Color("#d49e35"), 14.0)
+			canvas.draw_arc(cc, 756.0, 0.0, TAU, 72, Color("#8a6829", 0.55), 5.0)
+			var labels := {0: "III", 3: "VI", 6: "IX", 9: "XII"}
+			for i in range(12):
+				var a := float(i) * TAU / 12.0
+				var p1 := cc + Vector2.from_angle(a) * 704.0
+				var p2 := cc + Vector2.from_angle(a) * 752.0
+				canvas.draw_line(p1, p2, Color("#332619", 0.65), 10.0 if i % 3 == 0 else 5.0)
+				if labels.has(i):
+					_centered_text(canvas, font, cc + Vector2.from_angle(a) * 668.0 + Vector2(0, 8), str(labels[i]), 28, Color("#332619", 0.76))
 
 
 static func _draw_floor_surface(canvas: CanvasItem, font: Font, theme_id: int, pal: Dictionary, sd: Dictionary, sr: Rect2, anim_time: float) -> void:
@@ -618,6 +629,26 @@ static func _draw_wall(canvas: CanvasItem, theme_id: int, pal: Dictionary, wd: D
 static func _draw_gate(canvas: CanvasItem, font: Font, gd: Dictionary, is_open: bool, timer_left: float) -> void:
 	var gr: Rect2 = gd["rect"]
 	var top_r := Rect2(gr.position.x, gr.position.y - MapSchema.ELEV_HIGH, gr.size.x, gr.size.y)
+	var vertical := gr.size.y > gr.size.x
+	if vertical:
+		# 竖向闸门（用于东西向/外环入内岛通道）
+		canvas.draw_rect(Rect2(top_r.position.x - 6.0, top_r.position.y - 16.0, top_r.size.x + 12.0, 22.0), INK)
+		canvas.draw_rect(Rect2(top_r.position.x - 6.0, top_r.end.y - 6.0, top_r.size.x + 12.0, 22.0), INK)
+		if is_open:
+			canvas.draw_rect(top_r, Color(0.30, 0.95, 0.60, 0.22))
+			canvas.draw_rect(Rect2(top_r.position.x, top_r.position.y, 14.0, top_r.size.y), GATE_GREEN)
+			_centered_text(canvas, font, top_r.get_center() + Vector2(0, 4.0), "OPEN", 12, INK)
+			return
+		var vbody := Rect2(top_r.position.x, top_r.position.y - 24.0, top_r.size.x, top_r.size.y + 24.0)
+		canvas.draw_rect(vbody, INK)
+		canvas.draw_rect(vbody.grow(-4.0), GATE_BODY)
+		var by := vbody.position.y + 22.0
+		while by < vbody.end.y - 18.0:
+			canvas.draw_rect(Rect2(vbody.position.x + 6.0, by, vbody.size.x - 12.0, 10.0), Color("#596285"))
+			by += 30.0
+		canvas.draw_rect(Rect2(vbody.position.x, vbody.position.y, vbody.size.x, 18.0), GATE_RED)
+		_centered_text(canvas, font, vbody.get_center() + Vector2(0, 5.0), "%.0fs" % timer_left, 16, CAUTION_YELLOW)
+		return
 	canvas.draw_rect(Rect2(top_r.position.x - 14.0, top_r.position.y - 26.0, 20.0, top_r.size.y + 26.0), INK)
 	canvas.draw_rect(Rect2(top_r.end.x - 6.0, top_r.position.y - 26.0, 20.0, top_r.size.y + 26.0), INK)
 	if is_open:
