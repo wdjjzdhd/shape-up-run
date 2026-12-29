@@ -749,7 +749,6 @@ func _sync_hud_state() -> void:
 	]
 	_hud.shape_summary = _player.get_shape_summary()
 	_hud.doors_unlocked = _room_view.doors_unlocked
-	_hud.unlock_timer = _room_view.unlock_timer
 
 	var nav_list: Array[Dictionary] = []
 	var min_dist := 999999.0

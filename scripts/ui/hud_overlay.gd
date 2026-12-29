@@ -146,7 +146,6 @@ var _intro_duration: float = 2.0
 var _intro_title: String = ""
 var _intro_sub: String = ""
 var doors_unlocked: bool = false
-var unlock_timer: float = 0.0
 
 # 大地图导航与多鬼小雷达数据
 var nav_camera_center: Vector2 = Vector2.ZERO

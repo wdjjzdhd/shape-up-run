@@ -21,7 +21,6 @@ var gate_timers: Dictionary = {}
 var zone_b_entered: bool = false
 var _special_pad_cds: Dictionary = {}
 var doors_unlocked: bool = false
-var unlock_timer: float = 0.0
 var _anim_time: float = 0.0
 var _door_open_anim: float = 0.0 # 0=闭闸 1=完全打开
 var _font: Font
@@ -110,7 +109,6 @@ func generate_room(number: int, archetype: String, next_door_types: Array[int], 
 	room_archetype = archetype
 	doors_unlocked = (archetype == "rest")
 	_door_open_anim = 1.0 if doors_unlocked else 0.0
-	unlock_timer = GameConfig.ROOM_UNLOCK_FALLBACK_TIME
 	obstacles.clear()
 	springs.clear()
 	spikes.clear()
@@ -703,7 +701,6 @@ func _draw() -> void:
 			doors,
 			doors_unlocked,
 			_door_open_anim,
-			unlock_timer,
 			springs,
 			spikes,
 			lock_pads,
@@ -1296,7 +1293,7 @@ func _draw_doors() -> void:
 				var bx := grate.position.x + 16.0 + float(i) * 26.0
 				draw_rect(Rect2(bx, grate.position.y, 8.0, grate.size.y), Color("#596285"))
 			draw_rect(Rect2(grate.position.x, grate.end.y - 8.0, grate.size.x, 8.0), Color("#737fa8"))
-			_draw_centered_text(grate.get_center() + Vector2(0, 5.0), "OPEN!" if doors_unlocked else ("%.1fs" % unlock_timer), 14, Color("#4ef29b") if doors_unlocked else Color("#ffe380"))
+			_draw_centered_text(grate.get_center() + Vector2(0, 5.0), "OPEN!" if doors_unlocked else "LOCKED", 14, Color("#4ef29b") if doors_unlocked else Color("#ffe380"))
 		else:
 			_draw_centered_text(hole.get_center() + Vector2(0, 5.0), str(meta["sub"]), 12, MapCatalog.INK)
 

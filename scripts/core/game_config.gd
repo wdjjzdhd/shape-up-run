@@ -195,7 +195,6 @@ const GHOST_SPAWN_DELAY_ROOM := 1.05  # 切房后女鬼破门现身延迟
 
 # 通关与房间流程节奏
 const VICTORY_ROOM_COUNT := 15
-const ROOM_UNLOCK_FALLBACK_TIME := 11.0 # 大地图坚持 11 秒也会自动开启选房门
 const ROOM_TRANSITION_FLASH := 0.28
 const MAX_DOORS_PER_ROOM := 3
 const MIN_DOORS_PER_ROOM := 2

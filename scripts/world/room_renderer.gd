@@ -48,7 +48,6 @@ static func draw_layout(
 	doors: Array[Dictionary],
 	doors_unlocked: bool,
 	door_open_anim: float,
-	unlock_timer: float,
 	springs: Array[Dictionary],
 	spikes: Array[Dictionary],
 	lock_pads: Array[Dictionary],
@@ -126,7 +125,7 @@ static func draw_layout(
 		_draw_gate(canvas, font, gd, bool(open_gates.get(gid, false)), maxf(0.0, float(gate_timers.get(gid, 0.0))))
 
 	# 7. Zone B 出口 2.5D 立体铁闸传送门（全部严格抬高到 z=32）
-	_draw_doors(canvas, font, doors, doors_unlocked, door_open_anim, unlock_timer, anim_time)
+	_draw_doors(canvas, font, doors, doors_unlocked, door_open_anim, anim_time)
 
 
 static func _draw_floor_surface(canvas: CanvasItem, font: Font, sd: Dictionary, sr: Rect2) -> void:
@@ -331,7 +330,6 @@ static func _draw_doors(
 	doors: Array[Dictionary],
 	doors_unlocked: bool,
 	door_open_anim: float,
-	unlock_timer: float,
 	anim_time: float
 ) -> void:
 	for gate in doors:

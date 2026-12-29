@@ -1,0 +1,56 @@
+# Orca 工作树挂钩配置（团队共享，Windows Native CMD 语法）
+# - setup：严格校验目标工作树目录后运行 Godot 导入，生成 .godot/ 缓存与 class_name 注册
+# - archive：严格校验工作树目录后输出分支与未提交状态（不强删文件、不按进程名杀进程）
+scripts:
+  setup: |
+    @echo off
+    setlocal
+    if defined ORCA_WORKTREE_PATH (
+      if not exist "%ORCA_WORKTREE_PATH%\" (
+        echo [orca-setup] ERROR: ORCA_WORKTREE_PATH does not exist: %ORCA_WORKTREE_PATH%
+        exit /b 1
+      )
+      cd /d "%ORCA_WORKTREE_PATH%" || (
+        echo [orca-setup] ERROR: Failed to enter worktree: %ORCA_WORKTREE_PATH%
+        exit /b 1
+      )
+    )
+    if not exist "project.godot" (
+      echo [orca-setup] ERROR: project.godot not found in %CD%
+      exit /b 1
+    )
+    set "GODOT_BIN=D:\develop\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe"
+    if not exist "%GODOT_BIN%" (
+      echo [orca-setup] ERROR: Godot binary missing, worktree NOT initialized: %GODOT_BIN%
+      exit /b 1
+    )
+    echo [orca-setup] Importing Godot assets and class_name cache in %CD%...
+    "%GODOT_BIN%" --headless --path "." --import --quit
+    if errorlevel 1 (
+      echo [orca-setup] ERROR: Godot import failed.
+      exit /b 1
+    )
+    echo [orca-setup] Godot import complete.
+  archive: |
+    @echo off
+    setlocal
+    if defined ORCA_WORKTREE_PATH (
+      if not exist "%ORCA_WORKTREE_PATH%\" (
+        echo [orca-archive] ERROR: ORCA_WORKTREE_PATH does not exist: %ORCA_WORKTREE_PATH%
+        exit /b 1
+      )
+      cd /d "%ORCA_WORKTREE_PATH%" || (
+        echo [orca-archive] ERROR: Failed to enter worktree: %ORCA_WORKTREE_PATH%
+        exit /b 1
+      )
+    )
+    if defined ORCA_WORKSPACE_NAME (
+      echo [orca-archive] Archiving workspace: %ORCA_WORKSPACE_NAME% (%CD%)
+    ) else (
+      echo [orca-archive] Archiving workspace: %CD%
+    )
+    if exist ".git" (
+      git branch --show-current
+      git status --short
+    )
+    echo [orca-archive] Check complete.
