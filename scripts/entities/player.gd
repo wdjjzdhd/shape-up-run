@@ -1,8 +1,15 @@
 class_name PlayerEntity
 extends Node2D
 
-## 2.5D 斜俯视玩家实体：平面位置由 position 控制，垂直高度由 z_height 控制。
-## 双槽设计：Space 触发逃生道具，鼠标左键触发反击武器（巴雷特 / 平底锅 / 黄金战车）。
+## 2.5D 斜俯视百变果冻主角实体：平面位置由 position 控制，垂直高度由 z_height 控制。
+## 核心机制：Space 逃生道具，左键反击双武器（巴雷特 / 平底锅），Shift 冲刺附着调色拟态。
+
+enum MimicPhase {
+	NONE,
+	TUNING,
+	HIDDEN,
+	BUSTED_STUN,
+}
 
 signal hp_changed(hp: int, max_hp: int)
 signal item_changed(item_type: int, level: int)
@@ -10,8 +17,9 @@ signal weapon_changed(weapon_type: int, level: int)
 signal freeze_wave_requested(world_pos: Vector2, radius: float, duration: float)
 signal barrett_fired(origin: Vector2, dir: Vector2, damage: float, range_len: float, level: int)
 signal pan_swung(origin: Vector2, dir: Vector2, radius: float, damage: float, crit_damage: float, knockback: float, level: int)
-signal tank_activated(duration: float)
-signal tank_ended(world_pos: Vector2, level: int)
+signal mimic_tuning_started(prop: Dictionary)
+signal mimic_locked(tier: int, match_ratio: float, prop: Dictionary)
+signal mimic_exited(reason: String, pos: Vector2, z: float, tier: int)
 signal land_impact(world_pos: Vector2, strength: float)
 signal dash_burst(world_pos: Vector2, color: Color)
 signal sound_requested(sound_id: String)
@@ -55,23 +63,29 @@ var current_weapon: int = GameConfig.WeaponType.NONE
 var weapon_levels: Dictionary = {
 	GameConfig.WeaponType.BARRETT: 0,
 	GameConfig.WeaponType.PAN: 0,
-	GameConfig.WeaponType.GOLDEN_TANK: 0,
 }
 var weapon_cooldowns: Dictionary = {
 	GameConfig.WeaponType.BARRETT: 0.0,
 	GameConfig.WeaponType.PAN: 0.0,
-	GameConfig.WeaponType.GOLDEN_TANK: 0.0,
 }
 var weapon_cooldown_maxes: Dictionary = {
 	GameConfig.WeaponType.BARRETT: GameConfig.BARRETT_COOLDOWN,
 	GameConfig.WeaponType.PAN: GameConfig.PAN_COOLDOWN,
-	GameConfig.WeaponType.GOLDEN_TANK: GameConfig.TANK_COOLDOWN,
 }
 var _switch_lock_timer: float = 0.0
-var tank_timer: float = 0.0
-var _was_tank_active: bool = false
-var _tank_duration_max: float = GameConfig.TANK_DURATION
 var _pan_visual_timer: float = 0.0
+
+# 变色果冻拟态状态（Phase 1 冻结契约，由 Codex 在 Phase 2 完整实现）
+var mimic_phase: int = MimicPhase.NONE
+var mimic_prop: Dictionary = {}
+var mimic_hue: float = 0.0
+var mimic_match: float = 0.0
+var mimic_tier: int = 0
+var mimic_timer: float = 0.0
+var mimic_duration_max: float = 1.0
+var mimic_tell_active: bool = false
+var pop_bonus_timer: float = 0.0
+var pop_bonus_mult: float = 1.0
 
 const ITEM_ORDER: Array[int] = [
 	GameConfig.ItemType.SPRING_BOOTS,
@@ -81,7 +95,6 @@ const ITEM_ORDER: Array[int] = [
 const WEAPON_ORDER: Array[int] = [
 	GameConfig.WeaponType.BARRETT,
 	GameConfig.WeaponType.PAN,
-	GameConfig.WeaponType.GOLDEN_TANK,
 ]
 
 var _jetpack_timer: float = 0.0
@@ -144,23 +157,26 @@ func reset_for_run(start_pos: Vector2) -> void:
 	weapon_levels = {
 		GameConfig.WeaponType.BARRETT: 0,
 		GameConfig.WeaponType.PAN: 0,
-		GameConfig.WeaponType.GOLDEN_TANK: 0,
 	}
 	weapon_cooldowns = {
 		GameConfig.WeaponType.BARRETT: 0.0,
 		GameConfig.WeaponType.PAN: 0.0,
-		GameConfig.WeaponType.GOLDEN_TANK: 0.0,
 	}
 	weapon_cooldown_maxes = {
 		GameConfig.WeaponType.BARRETT: GameConfig.BARRETT_COOLDOWN,
 		GameConfig.WeaponType.PAN: GameConfig.PAN_COOLDOWN,
-		GameConfig.WeaponType.GOLDEN_TANK: GameConfig.TANK_COOLDOWN,
 	}
 	_switch_lock_timer = 0.25
-	tank_timer = 0.0
-	_was_tank_active = false
-	_tank_duration_max = GameConfig.TANK_DURATION
 	_pan_visual_timer = 0.0
+	mimic_phase = MimicPhase.NONE
+	mimic_prop = {}
+	mimic_hue = 0.0
+	mimic_match = 0.0
+	mimic_tier = 0
+	mimic_timer = 0.0
+	mimic_tell_active = false
+	pop_bonus_timer = 0.0
+	pop_bonus_mult = 1.0
 
 	_jetpack_timer = 0.0
 	_dash_timer = 0.0
@@ -266,8 +282,38 @@ func is_airborne() -> bool:
 	return z_height - ground_z > GameConfig.AIRBORNE_CLEARANCE or _jetpack_timer > 0.0
 
 
-func is_tank_active() -> bool:
-	return tank_timer > 0.0
+func try_attach_mimic_prop(_prop: Dictionary) -> bool:
+	return false
+
+
+func consume_pop_bonus() -> float:
+	if pop_bonus_timer <= 0.0:
+		return 1.0
+	var mult := pop_bonus_mult
+	pop_bonus_timer = 0.0
+	pop_bonus_mult = 1.0
+	return mult
+
+
+func cancel_mimic(_reason: String = "pop_out") -> void:
+	mimic_phase = MimicPhase.NONE
+	mimic_prop = {}
+	mimic_timer = 0.0
+	mimic_tell_active = false
+
+
+func get_mimic_ui_state() -> Dictionary:
+	return {
+		"phase": mimic_phase,
+		"hue": mimic_hue,
+		"target_hue": float(mimic_prop.get("hue", 0.0)),
+		"match": mimic_match,
+		"tier": mimic_tier,
+		"time_left": mimic_timer,
+		"time_max": mimic_duration_max,
+		"tell": mimic_tell_active,
+		"label": str(mimic_prop.get("label", "")),
+	}
 
 
 func get_item_level(item_type: int) -> int:
@@ -374,7 +420,6 @@ func get_shape_summary() -> String:
 	var fr := get_item_level(GameConfig.ItemType.FREEZE_BOMB)
 	var br := get_weapon_level(GameConfig.WeaponType.BARRETT)
 	var pn := get_weapon_level(GameConfig.WeaponType.PAN)
-	var tk := get_weapon_level(GameConfig.WeaponType.GOLDEN_TANK)
 	if sp > 0:
 		parts.append("SPR Lv%d" % sp)
 	if jp > 0:
@@ -385,8 +430,6 @@ func get_shape_summary() -> String:
 		parts.append("SNP Lv%d" % br)
 	if pn > 0:
 		parts.append("PAN Lv%d" % pn)
-	if tk > 0:
-		parts.append("TNK Lv%d" % tk)
 	if speed_bonus > 0.0:
 		parts.append("SPD+%d" % int(round(speed_bonus)))
 	return " · ".join(parts)
@@ -423,10 +466,7 @@ func grant_weapon(weapon_type: int, switch_to: bool = true) -> void:
 
 
 func reduce_weapon_cooldown(amount: float) -> void:
-	# 杀鬼减 CD 仅作用于巴雷特和平底锅，避免黄金战车永动机超模
 	for wt in WEAPON_ORDER:
-		if wt == GameConfig.WeaponType.GOLDEN_TANK:
-			continue
 		weapon_cooldowns[wt] = maxf(0.0, float(weapon_cooldowns.get(wt, 0.0)) - amount)
 
 
@@ -496,26 +536,12 @@ func trigger_weapon_fire() -> bool:
 			sound_requested.emit("pan")
 			pan_swung.emit(global_position, aim_dir, rad, dmg, crit, kb, lvl)
 			return true
-		GameConfig.WeaponType.GOLDEN_TANK:
-			if tank_timer > 0.0:
-				return false
-			var dur := GameConfig.TANK_DURATION + float(lvl - 1) * GameConfig.TANK_DURATION_STEP
-			tank_timer = dur
-			_was_tank_active = true
-			_tank_duration_max = dur
-			var max_cd := _compute_weapon_cooldown(current_weapon)
-			weapon_cooldown_maxes[current_weapon] = max_cd
-			weapon_cooldowns[current_weapon] = max_cd
-			_squash = Vector2(1.34, 1.34)
-			sound_requested.emit("tank")
-			tank_activated.emit(dur)
-			return true
 		_:
 			return false
 
 
 func take_damage(amount: int, from_pos: Vector2) -> bool:
-	if _invuln_timer > 0.0 or hp <= 0 or is_tank_active():
+	if _invuln_timer > 0.0 or hp <= 0:
 		return false
 	hp = maxi(hp - amount, 0)
 	_invuln_timer = GameConfig.PLAYER_INVULN_TIME
@@ -554,16 +580,9 @@ func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2, room
 	for it in ITEM_ORDER:
 		item_cooldowns[it] = maxf(0.0, float(item_cooldowns.get(it, 0.0)) - delta)
 	for wt in WEAPON_ORDER:
-		# 黄金战车激活期间不恢复自身冷却，彻底避免无限无缝变车
-		if wt == GameConfig.WeaponType.GOLDEN_TANK and tank_timer > 0.0:
-			continue
 		weapon_cooldowns[wt] = maxf(0.0, float(weapon_cooldowns.get(wt, 0.0)) - delta)
 	_switch_lock_timer = maxf(0.0, _switch_lock_timer - delta)
 	_dash_cooldown = maxf(0.0, _dash_cooldown - delta)
-	tank_timer = maxf(0.0, tank_timer - delta)
-	if _was_tank_active and tank_timer <= 0.0:
-		_was_tank_active = false
-		tank_ended.emit(global_position, maxi(1, get_weapon_level(GameConfig.WeaponType.GOLDEN_TANK)))
 	_pan_visual_timer = maxf(0.0, _pan_visual_timer - delta)
 	_squash = _squash.lerp(Vector2.ONE, minf(delta * 12.0, 1.0))
 	_recoil_kick = maxf(0.0, _recoil_kick - delta * 46.0)
@@ -582,9 +601,7 @@ func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2, room
 		facing = input_dir
 
 	var move_speed := GameConfig.PLAYER_BASE_SPEED + speed_bonus
-	if is_tank_active():
-		move_speed += GameConfig.TANK_SPEED_BONUS
-	elif _mud_slow_active and not is_airborne() and _jetpack_timer <= 0.0:
+	if _mud_slow_active and not is_airborne() and _jetpack_timer <= 0.0:
 		move_speed *= GameConfig.MUD_SLOW_FACTOR
 
 	var jetting := _jetpack_timer > 0.0
@@ -643,7 +660,7 @@ func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2, room
 		global_position = next_pos
 	_was_airborne = is_airborne()
 
-	_update_trail(delta, _jetpack_timer > 0.0 or _dash_timer > 0.0 or is_tank_active() or _spring_horiz_vel.length() > 140.0)
+	_update_trail(delta, _jetpack_timer > 0.0 or _dash_timer > 0.0 or _spring_horiz_vel.length() > 140.0)
 	queue_redraw()
 
 
@@ -657,7 +674,7 @@ func _land_on_ground() -> void:
 
 
 func _move_on_terrain(physics: WorldPhysics, movement: Vector2, delta: float, jetting: bool) -> void:
-	var ignore_pit := jetting or is_tank_active() or z_velocity > 0.0
+	var ignore_pit: bool = jetting or z_velocity > 0.0
 	var result := physics.sweep(
 		global_position, global_position + movement, z_height, GameConfig.PLAYER_RADIUS, ignore_pit
 	)
@@ -765,8 +782,6 @@ func _compute_weapon_cooldown(weapon_type: int) -> float:
 			return maxf(1.15, GameConfig.BARRETT_COOLDOWN - float(lvl - 1) * 0.28)
 		GameConfig.WeaponType.PAN:
 			return maxf(0.45, GameConfig.PAN_COOLDOWN - float(lvl - 1) * 0.08)
-		GameConfig.WeaponType.GOLDEN_TANK:
-			return maxf(GameConfig.TANK_COOLDOWN_MIN, GameConfig.TANK_COOLDOWN - float(lvl - 1) * GameConfig.TANK_COOLDOWN_STEP)
 		_:
 			return 1.0
 
@@ -779,7 +794,7 @@ func _read_move_input() -> Vector2:
 
 
 func _resolve_room_bounds(pos: Vector2, room_rect: Rect2) -> Vector2:
-	var r := GameConfig.TANK_RADIUS if is_tank_active() else GameConfig.PLAYER_RADIUS
+	var r := GameConfig.PLAYER_RADIUS
 	if _bound_room != null:
 		return _bound_room.clamp_entity_pos(pos, r)
 	pos.x = clampf(pos.x, room_rect.position.x + r, room_rect.end.x - r)
@@ -815,7 +830,7 @@ func _update_trail(delta: float, emit_new: bool) -> void:
 		_trail_timer -= delta
 		if _trail_timer <= 0.0:
 			_trail_timer = 0.032
-			var col := GameConfig.COLOR_TANK if is_tank_active() else (GameConfig.get_item_color(current_item) if _jetpack_timer > 0.0 else GameConfig.COLOR_PLAYER_ACCENT)
+			var col := GameConfig.get_item_color(current_item) if _jetpack_timer > 0.0 else GameConfig.COLOR_PLAYER_ACCENT
 			_trail.append({
 				"pos": global_position,
 				"z": z_height,
@@ -830,32 +845,15 @@ func _draw() -> void:
 		var local_p: Vector2 = t["pos"] - global_position + Vector2(0.0, -float(t["z"]))
 		var alpha := float(t["life"]) * 0.35
 		var c: Color = t["color"]
-		draw_circle(local_p + Vector2(0, -10), (22.0 if is_tank_active() else 14.0) * float(t["life"]), Color(c.r, c.g, c.b, alpha))
+		draw_circle(local_p + Vector2(0, -10), 14.0 * float(t["life"]), Color(c.r, c.g, c.b, alpha))
 
 	# 地面阴影（严格居中对齐碰撞圆心 y=10.0）
 	var shadow_scale := clampf(1.0 - (z_height - ground_z) / 190.0, 0.36, 1.0)
 	var shadow_alpha := GameConfig.COLOR_SHADOW.a * shadow_scale * _shadow_visibility
-	var base_r := GameConfig.TANK_RADIUS if is_tank_active() else GameConfig.PLAYER_RADIUS
+	var base_r := GameConfig.PLAYER_RADIUS
 	draw_set_transform(Vector2(0.0, 10.0 - ground_z), 0.0, Vector2(shadow_scale, shadow_scale * 0.56))
 	draw_circle(Vector2.ZERO, base_r * 1.12, Color(0.03, 0.03, 0.08, shadow_alpha))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-	# 角色反转形态：像素黄金驱魔战车（阴影、光环、剩余时间条统一锚定 y=10.0）
-	if is_tank_active():
-		var blink_end := tank_timer < 0.85 and int(_anim_time * 16.0) % 2 == 0
-		var tank_origin := Vector2(0.0, -z_height)
-		draw_set_transform(tank_origin, 0.0, _squash)
-		var ring_r := 40.0 + sin(_anim_time * 18.0) * 3.0
-		var tank_col := Color("#fff59d") if blink_end else GameConfig.COLOR_TANK
-		draw_arc(Vector2(0, -18), ring_r, 0.0, TAU, 24, Color(tank_col.r, tank_col.g, tank_col.b, 0.60), 3.0)
-		var tint := Color(1.15, 1.15, 0.95) if blink_end else Color.WHITE
-		if not SpriteAtlas.draw_sheet_frame(self, "res://assets/sprites/hero_tank.png", 0, 1, Vector2(0, 10), 1.48, _face_left, tint):
-			draw_rect(Rect2(-24, -30, 48, 38), tank_col)
-		var pct := clampf(tank_timer / maxf(_tank_duration_max, 0.1), 0.0, 1.0)
-		draw_rect(Rect2(-28, 16, 56, 6), Color("#100e1c"))
-		draw_rect(Rect2(-27, 17, 54 * pct, 4), tank_col)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		return
 
 	var blink := _invuln_timer > 0.0 and int(_anim_time * 18.0) % 2 == 0
 	if blink:

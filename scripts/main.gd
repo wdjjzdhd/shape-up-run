@@ -75,8 +75,6 @@ func _build_scene_nodes() -> void:
 	_player.freeze_wave_requested.connect(_on_freeze_wave_requested)
 	_player.barrett_fired.connect(_on_barrett_fired)
 	_player.pan_swung.connect(_on_pan_swung)
-	_player.tank_activated.connect(_on_tank_activated)
-	_player.tank_ended.connect(_on_tank_ended)
 	_player.land_impact.connect(_on_player_land_impact)
 	_player.dash_burst.connect(_on_dash_burst)
 	_player.sound_requested.connect(_on_sound_requested)
@@ -105,9 +103,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_2:
 				if _player.switch_weapon(GameConfig.WeaponType.PAN):
 					_show_switch_feedback(GameConfig.get_weapon_name(GameConfig.WeaponType.PAN), GameConfig.COLOR_PAN)
-			KEY_3:
-				if _player.switch_weapon(GameConfig.WeaponType.GOLDEN_TANK):
-					_show_switch_feedback(GameConfig.get_weapon_name(GameConfig.WeaponType.GOLDEN_TANK), GameConfig.COLOR_TANK)
 			KEY_Q:
 				if _player.cycle_item(-1):
 					_show_switch_feedback(GameConfig.get_item_name(_player.current_item), GameConfig.get_item_color(_player.current_item))
@@ -145,7 +140,6 @@ func _create_ghost_instance(pos: Vector2, gtype: int, enraged: bool, extra_speed
 	g.blink_performed.connect(_on_ghost_blink_performed)
 	g.blink_land_wave.connect(_on_ghost_blink_land_wave)
 	g.mud_dropped.connect(_on_ghost_mud_dropped)
-	g.tank_struck.connect(_on_ghost_tank_struck)
 	g.split_requested.connect(_on_ghost_split_requested)
 	g.died.connect(_on_ghost_died)
 	_ghosts.append(g)
@@ -212,7 +206,7 @@ func _setup_title_preview() -> void:
 	var first_doors: Array[int] = [
 		GameConfig.DoorType.BARRETT,
 		GameConfig.DoorType.PAN,
-		GameConfig.DoorType.TANK,
+		GameConfig.DoorType.MYSTERY,
 	]
 	_room_view.generate_room(1, "normal", first_doors, false)
 	var center := GameConfig.ROOM_RECT.get_center()
@@ -276,7 +270,7 @@ func _start_new_run(keep_weapons: bool = false) -> void:
 	_snap_camera(p_spawn + Vector2(0.0, -80.0))
 	_hud.mode = HudOverlay.ScreenMode.PLAYING
 	if _is_inherit_run:
-		_hud.show_banner("KEEP RUN!", GameConfig.COLOR_TANK, 1.8)
+		_hud.show_banner("KEEP RUN!", GameConfig.COLOR_GOLD, 1.8)
 	_hud.start_stage_intro(1, _room_view.get_map_name(), _room_view.get_map_act_label())
 	_sfx.play("unlock")
 	_sync_hud_state()
@@ -384,8 +378,8 @@ func _check_ghost_vs_ghost_slam() -> void:
 				b.apply_knockback((b.global_position - a.global_position).normalized() * 520.0, false)
 				_sfx.play("wall_slam")
 				_fx.spawn_ring(hit_p, 110.0, GameConfig.COLOR_PAN, 0.36)
-				_fx.spawn_burst(hit_p, GameConfig.COLOR_TANK, 18, 280.0)
-				_fx.spawn_text(hit_p + Vector2(0, -34), "CHAIN BOOM!", GameConfig.COLOR_TANK)
+				_fx.spawn_burst(hit_p, GameConfig.COLOR_GOLD, 18, 280.0)
+				_fx.spawn_text(hit_p + Vector2(0, -34), "CHAIN BOOM!", GameConfig.COLOR_GOLD)
 				_shake_strength = maxf(_shake_strength, 14.0)
 				_hitstop_timer = 0.06
 				a.take_damage(GameConfig.PAN_SLAM_DAMAGE, "CHAIN BOOM!")
@@ -421,8 +415,8 @@ func _check_world_interactions() -> void:
 		var pad_lbl := str(sp_pad["label"])
 		_player.launch_spring(sp_pad["dir"] as Vector2, float(sp_pad["z_vel"]), float(sp_pad["boost"]))
 		_sfx.play(str(sp_pad["sfx"]))
-		_fx.spawn_text(p_pos + Vector2(0, -34), pad_lbl, GameConfig.COLOR_TANK, 0.9)
-		_fx.spawn_ring(p_pos, 84.0, GameConfig.COLOR_TANK, 0.34)
+		_fx.spawn_text(p_pos + Vector2(0, -34), pad_lbl, GameConfig.COLOR_GOLD, 0.9)
+		_fx.spawn_ring(p_pos, 84.0, GameConfig.COLOR_GOLD, 0.34)
 		_shake_strength = maxf(_shake_strength, 6.0)
 		if pad_lbl == "ESC!":
 			for g in _ghosts:
@@ -469,8 +463,8 @@ func _check_world_interactions() -> void:
 				var wcol := GameConfig.get_weapon_color(wt)
 				var evo := GameConfig.get_weapon_evo_label(wt, wlv)
 				_fx.spawn_burst(pk["pos"] as Vector2, wcol, 16, 220.0)
-				_fx.spawn_text(pk["pos"] as Vector2 + Vector2(0, -28), evo if not evo.is_empty() else "GOT %s!" % GameConfig.get_weapon_name(wt), GameConfig.COLOR_TANK if not evo.is_empty() else wcol)
-				_hud.show_banner(("%s %s Lv%d!" % [evo, GameConfig.get_weapon_name(wt), wlv]) if not evo.is_empty() else ("LMB READY: %s Lv%d!" % [GameConfig.get_weapon_name(wt), wlv]), GameConfig.COLOR_TANK if not evo.is_empty() else wcol, 2.2)
+				_fx.spawn_text(pk["pos"] as Vector2 + Vector2(0, -28), evo if not evo.is_empty() else "GOT %s!" % GameConfig.get_weapon_name(wt), GameConfig.COLOR_GOLD if not evo.is_empty() else wcol)
+				_hud.show_banner(("%s %s Lv%d!" % [evo, GameConfig.get_weapon_name(wt), wlv]) if not evo.is_empty() else ("LMB READY: %s Lv%d!" % [GameConfig.get_weapon_name(wt), wlv]), GameConfig.COLOR_GOLD if not evo.is_empty() else wcol, 2.2)
 			else:
 				var item_t: int = int(pk["item"])
 				_player.grant_item(item_t, true)
@@ -503,7 +497,7 @@ func _enter_door(door_type: int) -> void:
 		else:
 			_best_room_pure = maxi(_best_room_pure, _room_number)
 		_sfx.play("victory")
-		_hud.trigger_flash(GameConfig.COLOR_TANK, 0.55)
+		_hud.trigger_flash(GameConfig.COLOR_GOLD, 0.55)
 		_hud.enter_victory()
 		_sync_hud_state()
 		return
@@ -538,8 +532,6 @@ func _apply_door_transition(door_type: int) -> void:
 			banner = _grant_weapon_door(GameConfig.WeaponType.BARRETT)
 		GameConfig.DoorType.PAN:
 			banner = _grant_weapon_door(GameConfig.WeaponType.PAN)
-		GameConfig.DoorType.TANK:
-			banner = _grant_weapon_door(GameConfig.WeaponType.GOLDEN_TANK)
 		GameConfig.DoorType.TREASURE:
 			archetype = "treasure"
 			extra_danger = true
@@ -568,9 +560,9 @@ func _apply_door_transition(door_type: int) -> void:
 				extra_danger = true
 				enraged = true
 				extra_ghost_speed = 32.0
-				_player.grant_weapon(GameConfig.WeaponType.GOLDEN_TANK, true)
+				_player.grant_weapon(GameConfig.WeaponType.PAN, true)
 				_ghost_level += 1
-				banner = "CURSE! GHOSTS +EVO · GOLD TANK GRANTED!"
+				banner = "CURSE! GHOSTS +EVO · FRY PAN UP!"
 
 	if _room_number % 2 == 0:
 		_ghost_level += 1
@@ -578,7 +570,7 @@ func _apply_door_transition(door_type: int) -> void:
 	if _room_number == GameConfig.VICTORY_ROOM_COUNT and not _is_endless_run:
 		enraged = true
 		banner = "FINAL ROOM 15! ALL 4 GHOST TYPES!"
-		banner_col = GameConfig.COLOR_TANK
+		banner_col = GameConfig.COLOR_GOLD
 	elif _room_number == GameConfig.VICTORY_ROOM_COUNT + 1 and _is_endless_run:
 		banner = "ENDLESS MODE UNLOCKED!"
 		banner_col = GameConfig.COLOR_GHOST_BLINKER
@@ -605,8 +597,8 @@ func _apply_door_transition(door_type: int) -> void:
 
 func _on_clock_chime_pulse(center: Vector2) -> void:
 	# 钟表塔整点震荡波：击退贴近玩家的鬼群，给予节奏喘息与爽感！
-	_fx.spawn_ring(center, MapCatalog.CLOCK_R, GameConfig.COLOR_TANK, 0.55)
-	_fx.spawn_text(center + Vector2(0, -60), "CHIME!", GameConfig.COLOR_TANK, 1.3)
+	_fx.spawn_ring(center, MapCatalog.CLOCK_R, GameConfig.COLOR_GOLD, 0.55)
+	_fx.spawn_text(center + Vector2(0, -60), "CHIME!", GameConfig.COLOR_GOLD, 1.3)
 	_shake_strength = maxf(_shake_strength, 7.5)
 	for g in _ghosts:
 		if is_instance_valid(g) and not g.is_dead:
@@ -629,7 +621,6 @@ func _roll_door_choices(current_room: int) -> Array[int]:
 	var weapon_pool: Array[int] = [
 		GameConfig.DoorType.BARRETT,
 		GameConfig.DoorType.PAN,
-		GameConfig.DoorType.TANK,
 	]
 	weapon_pool.shuffle()
 
@@ -684,7 +675,6 @@ func _sync_hud_state() -> void:
 	_hud.weapon_type = _player.current_weapon
 	_hud.weapon_level = _player.get_weapon_level(_player.current_weapon)
 	_hud.weapon_cd_ratio = _player.get_weapon_cooldown_ratio()
-	_hud.tank_active = _player.is_tank_active()
 	_hud.dash_cd_ratio = _player.get_dash_cooldown_ratio()
 	_hud.weapon_slots = [
 		{
@@ -712,20 +702,6 @@ func _sync_hud_state() -> void:
 			"bevel_bot": GameConfig.COLOR_UI_PAN_BOT,
 			"icon_path": "res://assets/sprites/weapon_pan.png",
 			"icon_scale": 2.1,
-		},
-		{
-			"label": "3 GOLD TANK",
-			"short": "GOLD TANK",
-			"key": "3",
-			"level": _player.get_weapon_level(GameConfig.WeaponType.GOLDEN_TANK),
-			"active": _player.current_weapon == GameConfig.WeaponType.GOLDEN_TANK,
-			"cd_ratio": _player.get_weapon_cooldown_ratio(GameConfig.WeaponType.GOLDEN_TANK),
-			"cd_left": float(_player.weapon_cooldowns[GameConfig.WeaponType.GOLDEN_TANK]),
-			"tank_on": _player.is_tank_active(),
-			"color": GameConfig.COLOR_TANK,
-			"bevel_bot": GameConfig.COLOR_UI_TANK_BOT,
-			"icon_path": "res://assets/sprites/hero_tank.png",
-			"icon_scale": 1.05,
 		},
 	]
 	_hud.item_slots = [
@@ -811,7 +787,7 @@ func _on_barrett_fired(origin: Vector2, dir: Vector2, damage: float, range_len: 
 		var end_pos := origin + shot_dir * range_len
 		var width := 24.0 if ang == 0.0 else 14.0
 		var beam_dmg := damage if ang == 0.0 else damage * 0.65
-		_fx.spawn_beam(origin, end_pos, width, GameConfig.COLOR_TANK if level >= 5 else GameConfig.COLOR_BARRETT, 0.30)
+		_fx.spawn_beam(origin, end_pos, width, GameConfig.COLOR_GOLD if level >= 5 else GameConfig.COLOR_BARRETT, 0.30)
 
 		for g in _ghosts:
 			if not is_instance_valid(g) or g.is_dead:
@@ -826,7 +802,7 @@ func _on_barrett_fired(origin: Vector2, dir: Vector2, damage: float, range_len: 
 				var kill_label := ("ARMOR KO!" if is_brute else ("SNIPED!" if total_hits == 1 else "%dx PIERCE!" % total_hits))
 				_fx.spawn_burst(g.global_position, GameConfig.COLOR_BARRETT, 12, 240.0)
 				if is_brute:
-					_fx.spawn_text(g.global_position + Vector2(0, -40), "PIERCE!", GameConfig.COLOR_TANK, 0.85)
+					_fx.spawn_text(g.global_position + Vector2(0, -40), "PIERCE!", GameConfig.COLOR_GOLD, 0.85)
 				var g_pos := g.global_position
 				g.apply_knockback(shot_dir * 440.0, false)
 				var killed := g.take_damage(shot_dmg, kill_label, true)
@@ -834,12 +810,12 @@ func _on_barrett_fired(origin: Vector2, dir: Vector2, damage: float, range_len: 
 				if killed and level >= 3:
 					_trigger_aoe_blast(g_pos, GameConfig.BARRETT_LV3_BLAST_RADIUS, GameConfig.BARRETT_LV3_BLAST_DAMAGE, GameConfig.COLOR_BARRETT, "BLAST!")
 
-	_fx.spawn_burst(origin + dir.normalized() * 26.0, GameConfig.COLOR_TANK, 14, 240.0)
+	_fx.spawn_burst(origin + dir.normalized() * 26.0, GameConfig.COLOR_GOLD, 14, 240.0)
 	_hud.trigger_flash(GameConfig.COLOR_BARRETT, 0.24)
 	_shake_strength = maxf(_shake_strength, 15.0)
 	_hitstop_timer = 0.045
 	if total_hits >= 2:
-		_hud.show_banner("COLLATERAL! %dx BARRETT PIERCE!" % total_hits, GameConfig.COLOR_TANK, 2.1)
+		_hud.show_banner("COLLATERAL! %dx BARRETT PIERCE!" % total_hits, GameConfig.COLOR_GOLD, 2.1)
 
 
 func _on_pan_swung(origin: Vector2, dir: Vector2, radius: float, damage: float, crit_damage: float, knockback: float, level: int) -> void:
@@ -866,9 +842,9 @@ func _on_pan_swung(origin: Vector2, dir: Vector2, radius: float, damage: float, 
 		if is_brute:
 			dmg *= GameConfig.BRUTE_PAN_RESIST
 		g.apply_knockback(g_dir * knockback, true)
-		_fx.spawn_burst(g.global_position, GameConfig.COLOR_TANK if is_crit else GameConfig.COLOR_PAN, 14, 240.0)
+		_fx.spawn_burst(g.global_position, GameConfig.COLOR_GOLD if is_crit else GameConfig.COLOR_PAN, 14, 240.0)
 		var label := "RESIST!" if is_brute else ("CRIT PARRY!" if is_crit else "SMASH!")
-		_fx.spawn_text(g.global_position + Vector2(0, -34), label, GameConfig.COLOR_TANK if is_crit else GameConfig.COLOR_PAN)
+		_fx.spawn_text(g.global_position + Vector2(0, -34), label, GameConfig.COLOR_GOLD if is_crit else GameConfig.COLOR_PAN)
 		g.take_damage(dmg, "HOMERUN!", false)
 	if hit_any:
 		_shake_strength = maxf(_shake_strength, 10.0)
@@ -879,7 +855,7 @@ func _on_wave_hit_ghost(ghost: GhostEntity, pos: Vector2, dir: Vector2, damage: 
 	if not is_instance_valid(ghost) or ghost.is_dead:
 		return
 	ghost.apply_knockback(dir.normalized() * 480.0, true)
-	_fx.spawn_burst(pos, GameConfig.COLOR_TANK, 8, 170.0)
+	_fx.spawn_burst(pos, GameConfig.COLOR_GOLD, 8, 170.0)
 	ghost.take_damage(damage, "WAVE KO!", false)
 
 
@@ -898,42 +874,15 @@ func _trigger_aoe_blast(pos: Vector2, radius: float, damage: float, color: Color
 			g.take_damage(damage, kill_reason, true)
 
 
-func _on_tank_activated(duration: float) -> void:
-	_hud.trigger_flash(GameConfig.COLOR_TANK, 0.42)
-	_hud.show_banner("SHAPE UP REVERSE! GOLD TANK %.1fs!" % duration, GameConfig.COLOR_TANK, 2.4)
-	_fx.spawn_ring(_player.global_position, 160.0, GameConfig.COLOR_TANK, 0.48)
-	_shake_strength = maxf(_shake_strength, 12.0)
-
-
-func _on_ghost_tank_struck(pos: Vector2) -> void:
-	# 黄金战车 Lv3 质变：磁吸电弧波及周围近距离女鬼
-	if _player.get_weapon_level(GameConfig.WeaponType.GOLDEN_TANK) < 3:
-		return
-	_fx.spawn_ring(pos, GameConfig.TANK_LV3_ZAP_RADIUS, GameConfig.COLOR_TANK, 0.28)
-	for g in _ghosts:
-		if not is_instance_valid(g) or g.is_dead:
-			continue
-		if g.global_position.distance_to(pos) > 4.0 and g.global_position.distance_to(pos) <= GameConfig.TANK_LV3_ZAP_RADIUS + g.get_radius():
-			_fx.spawn_beam(pos, g.global_position, 6.0, GameConfig.COLOR_TANK, 0.18)
-			g.take_damage(GameConfig.TANK_LV3_ZAP_DAMAGE, "ZAP!", true)
-
-
-func _on_tank_ended(world_pos: Vector2, level: int) -> void:
-	# Lv5 质变：退变释放黄金震波推开周围鬼群
-	if level >= 5:
-		_sfx.play("boom")
-		_trigger_aoe_blast(world_pos, GameConfig.TANK_LV5_END_BLAST, 86.0, GameConfig.COLOR_TANK, "PULSE!")
-
-
 func _on_ghost_wall_slammed(_ghost: GhostEntity, pos: Vector2) -> void:
 	_sfx.play("wall_slam")
 	_fx.spawn_ring(pos, 92.0, GameConfig.COLOR_PAN, 0.34)
-	_fx.spawn_burst(pos, GameConfig.COLOR_TANK, 14, 250.0)
-	_fx.spawn_text(pos + Vector2(0, -30), "WALL SLAM!", GameConfig.COLOR_TANK)
+	_fx.spawn_burst(pos, GameConfig.COLOR_GOLD, 14, 250.0)
+	_fx.spawn_text(pos + Vector2(0, -30), "WALL SLAM!", GameConfig.COLOR_GOLD)
 	_shake_strength = maxf(_shake_strength, 10.5)
 	# 平底锅 Lv5 质变：撞墙引发全垒打连锁核爆波！
 	if _player.get_weapon_level(GameConfig.WeaponType.PAN) >= 5:
-		_trigger_aoe_blast(pos, GameConfig.PAN_LV5_SLAM_AOE, 56.0, GameConfig.COLOR_TANK, "NUKE SLAM!")
+		_trigger_aoe_blast(pos, GameConfig.PAN_LV5_SLAM_AOE, 56.0, GameConfig.COLOR_GOLD, "NUKE SLAM!")
 
 
 func _on_ghost_blink_performed(pos: Vector2) -> void:
@@ -976,7 +925,7 @@ func _on_ghost_died(ghost: GhostEntity, pos: Vector2, reason: String) -> void:
 	_sfx.play("ghost_kill")
 	_fx.spawn_ring(pos, 118.0, GameConfig.COLOR_GHOST, 0.42)
 	_fx.spawn_burst(pos, GameConfig.COLOR_GHOST_CORE, 20, 300.0)
-	_fx.spawn_text(pos + Vector2(0, -36), reason, GameConfig.COLOR_TANK, 1.35)
+	_fx.spawn_text(pos + Vector2(0, -36), reason, GameConfig.COLOR_GOLD, 1.35)
 	_player.reduce_weapon_cooldown(0.45)
 
 	if _get_alive_ghost_count() == 0:

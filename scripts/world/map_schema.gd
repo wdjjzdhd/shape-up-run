@@ -115,3 +115,28 @@ static func make_waypoint(
 		"neighbors": neighbors,
 		"requires_gate": requires_gate,
 	}
+
+
+## 构造可冲刺附着并调色融体的场景物体（SHAPE UP 核心拟态契约）。
+static func make_mimic_prop(
+	id: String,
+	pos: Vector2,
+	z_val: float,
+	zone: int,
+	size: Vector2,
+	shape: String,
+	color: Color,
+	label: String = ""
+) -> Dictionary:
+	return {
+		"id": id,
+		"pos": pos,
+		"z": z_val,
+		"zone": zone,
+		"size": size,
+		"shape": shape, # "keycap" | "switch" | "duck" | "roll" | "gear" | "vase"
+		"color": color,
+		"hue": color.h,
+		"label": label,
+	}
+

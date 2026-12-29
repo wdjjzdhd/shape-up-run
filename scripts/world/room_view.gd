@@ -54,6 +54,7 @@ var temp_muds: Array[Dictionary] = []
 var pickups: Array[Dictionary] = []
 var lock_pads: Array[Dictionary] = []
 var doors: Array[Dictionary] = []
+var mimic_props: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -245,6 +246,16 @@ func generate_room(number: int, archetype: String, next_door_types: Array[int], 
 
 func is_using_nonplanar() -> bool:
 	return physics.is_configured()
+
+
+func find_mimic_prop_near(pos: Vector2, z: float, radius: float = GameConfig.MIMIC_ATTACH_RADIUS) -> Dictionary:
+	for mp in mimic_props:
+		var pd: Dictionary = mp
+		if absf(float(pd.get("z", 0.0)) - z) > 18.0:
+			continue
+		if pos.distance_to(pd["pos"] as Vector2) <= radius + maxf((pd.get("size", Vector2(40, 40)) as Vector2).x, (pd.get("size", Vector2(40, 40)) as Vector2).y) * 0.35:
+			return pd
+	return {}
 
 
 func get_map_name() -> String:
@@ -679,12 +690,7 @@ func _random_item_type() -> int:
 
 
 func _random_weapon_type() -> int:
-	var roll := randf()
-	if roll < 0.40:
-		return GameConfig.WeaponType.BARRETT
-	elif roll < 0.76:
-		return GameConfig.WeaponType.PAN
-	return GameConfig.WeaponType.GOLDEN_TANK
+	return GameConfig.WeaponType.BARRETT if randf() < 0.52 else GameConfig.WeaponType.PAN
 
 
 func _draw() -> void:

@@ -46,7 +46,6 @@ func _build_all_sounds() -> void:
 	_streams["sniper"] = _make_sweep(280.0, 38.0, 0.36, 0.72, "saw")
 	_streams["pan"] = _make_chord([740.0, 1490.0, 2120.0], 0.16, 0.42)
 	_streams["wall_slam"] = _make_noise_burst(0.24, 0.62, 0.48)
-	_streams["tank"] = _make_chord([330.0, 440.0, 659.25, 880.0], 0.38, 0.42)
 	_streams["ghost_kill"] = _make_sweep(580.0, 120.0, 0.26, 0.52, "square")
 	_streams["switch"] = _make_sweep(420.0, 660.0, 0.06, 0.18, "triangle")
 	_streams["blink"] = _make_sweep(980.0, 320.0, 0.14, 0.28, "sine")

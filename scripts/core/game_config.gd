@@ -48,12 +48,11 @@ enum ItemType {
 	FREEZE_BOMB,
 }
 
-# 主动反击武器类型常量（鼠标左键，精简为 3 把特色武器）
+# 主动反击武器类型常量（鼠标左键，精简为双核心技巧武器：巴雷特 + 平底锅）
 enum WeaponType {
 	NONE,
 	BARRETT,
 	PAN,
-	GOLDEN_TANK,
 }
 
 # 门类型常量（边跑边撞选房）
@@ -63,7 +62,6 @@ enum DoorType {
 	FREEZE,
 	BARRETT,
 	PAN,
-	TANK,
 	TREASURE,
 	MYSTERY,
 	REST,
@@ -89,19 +87,24 @@ const PAN_KNOCKBACK := 940.0
 const PAN_SLAM_DAMAGE := 72.0 # 撞墙或撞其他鬼的连环爆炸伤害
 const PAN_LV5_SLAM_AOE := 125.0
 
-# 黄金战车平衡：短持续、长冷却、结束后才转 CD、Lv3 磁吸电击、Lv5 结束震波
-const TANK_COOLDOWN := 16.0
-const TANK_COOLDOWN_STEP := 1.0
-const TANK_COOLDOWN_MIN := 12.0
-const TANK_DURATION := 3.0
-const TANK_DURATION_STEP := 0.35
-const TANK_SPEED_BONUS := 95.0
-const TANK_RADIUS := 32.0
-const TANK_TOUCH_DAMAGE := 98.0
-const TANK_TOUCH_COOLDOWN := 0.45
-const TANK_LV3_ZAP_RADIUS := 125.0
-const TANK_LV3_ZAP_DAMAGE := 28.0
-const TANK_LV5_END_BLAST := 200.0
+# 变色果冻拟态附着与调色参数（Phase 1 冻结契约）
+const MIMIC_ATTACH_RADIUS := 54.0
+const MIMIC_TUNING_MAX_TIME := 3.2
+const MIMIC_HIDDEN_DURATION := 5.5
+const MIMIC_TUNE_TIME_SCALE := 0.20 # 解谜心跳子弹时间：鬼减速至 20%
+const MIMIC_PERFECT_MATCH := 0.90
+const MIMIC_OK_MATCH := 0.70
+const MIMIC_PERFECT_MULT := 2.0
+const MIMIC_OK_MULT := 1.35
+const MIMIC_POP_BONUS_TIME := 1.6
+const MIMIC_TELL_INTERVAL := 2.4
+const MIMIC_TELL_DURATION := 0.45
+const MIMIC_SUSPICIOUS_TIME := 3.2
+const MIMIC_BUST_STUN_TIME := 0.45
+const MIMIC_OK_DETECT_DIST := 165.0
+const MIMIC_OK_STARE_TIME := 0.65
+const MIMIC_POP_WAVE_RADIUS := 115.0
+const MIMIC_POP_WAVE_FORCE := 580.0
 
 # 差异化女鬼类型
 enum GhostType {
@@ -204,7 +207,7 @@ const COLOR_JETPACK := Color("#28e5ff")
 const COLOR_FREEZE := Color("#7ce8ff")
 const COLOR_BARRETT := Color("#ff6b35")
 const COLOR_PAN := Color("#f4a261")
-const COLOR_TANK := Color("#ffe033")
+const COLOR_GOLD := Color("#ffe033")
 const COLOR_GHOST_FLEE := Color("#6b8cff")
 const COLOR_OBSTACLE_TOP := Color("#545b86")
 const COLOR_OBSTACLE_SIDE := Color("#2e3352")
@@ -244,7 +247,6 @@ const COLOR_UI_CRIMSON_BOT := Color("#910032")
 
 const COLOR_UI_BARRETT_BOT := Color("#832600")
 const COLOR_UI_PAN_BOT := Color("#6f3800")
-const COLOR_UI_TANK_BOT := Color("#897700")
 const COLOR_UI_SPRING_BOT := Color("#8b5300")
 const COLOR_UI_JET_BOT := Color("#006d80")
 const COLOR_UI_FREEZE_BOT := Color("#1a6d8a")
@@ -281,8 +283,6 @@ static func get_weapon_name(weapon: int) -> String:
 			return "BARRETT"
 		WeaponType.PAN:
 			return "FRY PAN"
-		WeaponType.GOLDEN_TANK:
-			return "GOLD TANK"
 		_:
 			return "EMPTY"
 
@@ -293,8 +293,6 @@ static func get_weapon_color(weapon: int) -> Color:
 			return COLOR_BARRETT
 		WeaponType.PAN:
 			return COLOR_PAN
-		WeaponType.GOLDEN_TANK:
-			return COLOR_TANK
 		_:
 			return COLOR_TEXT_SUB
 
@@ -306,16 +304,12 @@ static func get_weapon_evo_label(weapon: int, level: int) -> String:
 				return "EVO: BLAST PIERCE!"
 			WeaponType.PAN:
 				return "EVO: SHOCKWAVE PAN!"
-			WeaponType.GOLDEN_TANK:
-				return "EVO: MAGNET ARC!"
 	elif level == 5:
 		match weapon:
 			WeaponType.BARRETT:
 				return "MAX: TRIPLE RAIL!"
 			WeaponType.PAN:
 				return "MAX: HOMERUN NUKE!"
-			WeaponType.GOLDEN_TANK:
-				return "MAX: GOLDEN PULSE!"
 	return ""
 
 
@@ -379,13 +373,6 @@ static func get_door_meta(door_type: int) -> Dictionary:
 				"sub": "SLAM +1",
 				"icon": "PAN",
 				"color": COLOR_PAN,
-			}
-		DoorType.TANK:
-			return {
-				"label": "GOLD TANK",
-				"sub": "REVERSE",
-				"icon": "TANK",
-				"color": COLOR_TANK,
 			}
 		DoorType.TREASURE:
 			return {

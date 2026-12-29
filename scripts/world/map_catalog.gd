@@ -73,7 +73,6 @@ const CLOCK_PUSH_FORCE := 380.0
 const WEAPON_TAGS := {
 	GameConfig.WeaponType.BARRETT: "SNP",
 	GameConfig.WeaponType.PAN: "PAN",
-	GameConfig.WeaponType.GOLDEN_TANK: "TNK",
 }
 
 

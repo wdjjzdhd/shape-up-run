@@ -132,7 +132,6 @@ var weapon_type: int = GameConfig.WeaponType.NONE
 var weapon_level: int = 0
 var weapon_cd_ratio: float = 0.0
 var weapon_slots: Array[Dictionary] = []
-var tank_active: bool = false
 var dash_cd_ratio: float = 0.0
 
 var shape_summary: String = ""
@@ -279,7 +278,7 @@ func _render_overlay(c: Control, font: Font) -> void:
 	var mouse_pos := c.get_local_mouse_position()
 
 	# 0. 危险脉冲硬边警告框（保留干净中央视野，不加模糊遮罩）
-	if mode == ScreenMode.PLAYING and danger_ratio > 0.01 and not tank_active:
+	if mode == ScreenMode.PLAYING and danger_ratio > 0.01:
 		var pulse := 0.65 + absf(sin(Time.get_ticks_msec() * 0.014)) * 0.35
 		var a := danger_ratio * GameConfig.COLOR_DANGER_VIGNETTE.a * pulse
 		var dcol := Color(GameConfig.COLOR_UI_CRIMSON.r, GameConfig.COLOR_UI_CRIMSON.g, GameConfig.COLOR_UI_CRIMSON.b, a)
@@ -347,8 +346,8 @@ func _draw_top_left_cluster(c: Control, font: Font) -> void:
 	for i in range(shown_max):
 		var filled := i < hp
 		var hpos := Vector2(hp_rect.position.x + 12.0 + float(i) * heart_step, hp_rect.position.y + 12.0)
-		_draw_pixel_heart(c, hpos, filled, tank_active)
-	_text_shadow(c, font, Vector2(hp_rect.end.x - 42.0, hp_rect.position.y + 26.0), "%d/%d" % [hp, max_hp], 13, GameConfig.COLOR_UI_GOLD if tank_active else GameConfig.COLOR_TEXT_MAIN, GameConfig.COLOR_UI_INK)
+		_draw_pixel_heart(c, hpos, filled, false)
+	_text_shadow(c, font, Vector2(hp_rect.end.x - 42.0, hp_rect.position.y + 26.0), "%d/%d" % [hp, max_hp], 13, GameConfig.COLOR_TEXT_MAIN, GameConfig.COLOR_UI_INK)
 
 	# 鬼数绯红警报徽章
 	var g_x := hp_rect.end.x + 10.0
@@ -392,10 +391,10 @@ func _draw_top_left_cluster(c: Control, font: Font) -> void:
 
 
 # ------------------------------------------------------------------------------
-# 底部左下：超紧凑 3 格武器条（高仅 68px，解放下半屏战斗视野！）
+# 底部左下：超紧凑 2 格武器条（高仅 68px，精简为 BARRETT + FRY PAN）
 # ------------------------------------------------------------------------------
 func _draw_weapon_dock(c: Control, font: Font, mouse_pos: Vector2) -> void:
-	var dock := Rect2(14.0, 640.0, 282.0, 68.0)
+	var dock := Rect2(14.0, 640.0, 190.0, 68.0)
 	_draw_arcade_panel(c, dock, GameConfig.COLOR_UI_SURFACE, GameConfig.COLOR_UI_BEVEL_TOP, GameConfig.COLOR_UI_BEVEL_BOT, 3.0, 2.0, GameConfig.COLOR_UI_BEVEL_TOP, false)
 
 	var slot_w := 86.0
@@ -415,11 +414,10 @@ func _draw_weapon_slot_card(c: Control, font: Font, base_rect: Rect2, slot: Dict
 	var active: bool = bool(slot.get("active", false))
 	var cd_ratio: float = clampf(float(slot.get("cd_ratio", 0.0)), 0.0, 1.0)
 	var cd_left: float = float(slot.get("cd_left", 0.0))
-	var tank_on: bool = bool(slot.get("tank_on", false))
 	var col: Color = slot.get("color", GameConfig.COLOR_TEXT_SUB)
 	var bot_col: Color = slot.get("bevel_bot", GameConfig.COLOR_UI_BEVEL_BOT)
 	var icon_path: String = str(slot.get("icon_path", ""))
-	var mini_scale := 1.05 if idx == 1 else (1.2 if idx == 2 else 0.62)
+	var mini_scale := 1.05 if idx == 1 else 1.2
 
 	if level <= 0:
 		_draw_well(c, base_rect, GameConfig.COLOR_UI_WELL)
@@ -434,7 +432,6 @@ func _draw_weapon_slot_card(c: Control, font: Font, base_rect: Rect2, slot: Dict
 	var top_b := col if active else Color(col.r * 0.72, col.g * 0.72, col.b * 0.72, 1.0)
 	_draw_arcade_panel(c, r, bg, top_b, bot_col, 2.0, 2.0, col, false)
 
-	# 顶部左键帽 [1-3] + 右等级 Lv3+/Lv5*
 	var key_r := Rect2(r.position.x + 4.0, r.position.y + 4.0, 18.0, 13.0)
 	c.draw_rect(key_r, col)
 	c.draw_rect(key_r, GameConfig.COLOR_UI_INK, false, 1.5)
@@ -443,28 +440,26 @@ func _draw_weapon_slot_card(c: Control, font: Font, base_rect: Rect2, slot: Dict
 	var evo := "*" if level >= 5 else ("+" if level >= 3 else "")
 	_right_text(c, font, Vector2(r.end.x - 5.0, r.position.y + 14.0), "L%d%s" % [level, evo], 9, GameConfig.COLOR_UI_GOLD if level >= 3 else GameConfig.COLOR_TEXT_MAIN)
 
-	# 中间紧凑像素武器图标
-	var icon_mod := Color.WHITE if (active or cd_ratio <= 0.01 or tank_on) else Color(0.62, 0.65, 0.78, 0.90)
+	var icon_mod := Color.WHITE if (active or cd_ratio <= 0.01) else Color(0.62, 0.65, 0.78, 0.90)
 	if not icon_path.is_empty():
 		SpriteAtlas.draw_centered_sprite(c, icon_path, Vector2(r.position.x + 30.0, r.position.y + 34.0), mini_scale, 0.0, false, icon_mod)
 
-	# 右下极简状态文字 + 冷却遮罩
-	if cd_ratio > 0.01 and not tank_on:
+	if cd_ratio > 0.01:
 		_draw_diagonal_cooldown_mask(c, Rect2(r.position.x + 2.0, r.position.y + 18.0, r.size.x - 4.0, r.size.y - 24.0), cd_ratio)
-	var state_txt := "ON!" if tank_on else (("%.1f" % cd_left) if cd_ratio > 0.01 else "RDY")
-	var state_col := GameConfig.COLOR_UI_GOLD if tank_on else (GameConfig.COLOR_UI_CRIMSON if cd_ratio > 0.01 else GameConfig.COLOR_UI_READY)
+	var state_txt := ("%.1f" % cd_left) if cd_ratio > 0.01 else "RDY"
+	var state_col := GameConfig.COLOR_UI_CRIMSON if cd_ratio > 0.01 else GameConfig.COLOR_UI_READY
 	_right_text(c, font, Vector2(r.end.x - 5.0, r.end.y - 9.0), state_txt, 9, state_col)
 
 	var bar_bg := Rect2(r.position.x + 4.0, r.end.y - 6.0, r.size.x - 8.0, 3.0)
 	c.draw_rect(bar_bg, GameConfig.COLOR_UI_WELL)
-	c.draw_rect(Rect2(bar_bg.position, Vector2(bar_bg.size.x * (1.0 if tank_on else (1.0 - cd_ratio)), bar_bg.size.y)), GameConfig.COLOR_UI_GOLD if tank_on else col)
+	c.draw_rect(Rect2(bar_bg.position, Vector2(bar_bg.size.x * (1.0 - cd_ratio), bar_bg.size.y)), col)
 
 
 # ------------------------------------------------------------------------------
-# 底部中左：超紧凑 3 格逃生道具条 + DASH 细槽（高仅 68px，移除悬浮 BUILD 条）
+# 底部中左：超紧凑 3 格逃生道具条 + DASH 细槽（高仅 68px）
 # ------------------------------------------------------------------------------
 func _draw_escape_dock(c: Control, font: Font) -> void:
-	var dock := Rect2(308.0, 640.0, 260.0, 68.0)
+	var dock := Rect2(216.0, 640.0, 260.0, 68.0)
 	_draw_arcade_panel(c, dock, GameConfig.COLOR_UI_SURFACE, GameConfig.COLOR_UI_BEVEL_TOP, GameConfig.COLOR_UI_BEVEL_BOT, 3.0, 2.0, GameConfig.COLOR_UI_BEVEL_TOP, false)
 
 	var slot_w := 78.0
@@ -622,7 +617,7 @@ func _draw_minimap_panel(c: Control, font: Font, vp: Vector2) -> void:
 		c.draw_rect(Rect2(gp - Vector2(s * 0.5, s * 0.5), Vector2(s, s)), g_col)
 
 	var pp := well.position + (nav_player_pos - room.position) * scale_v
-	c.draw_rect(Rect2(pp - Vector2(3, 3), Vector2(6, 6)), GameConfig.COLOR_UI_GOLD if tank_active else GameConfig.COLOR_UI_CYAN)
+	c.draw_rect(Rect2(pp - Vector2(3, 3), Vector2(6, 6)), GameConfig.COLOR_UI_CYAN)
 
 
 # ------------------------------------------------------------------------------
@@ -699,7 +694,7 @@ func _draw_title_screen(c: Control, font: Font, vp: Vector2, mouse_pos: Vector2)
 	_centered_text(c, font, t_pos + Vector2(3.0, 3.0), "SHAPE UP: GHOST RUN", 54, GameConfig.COLOR_UI_INK)
 	_centered_text(c, font, t_pos, "SHAPE UP: GHOST RUN", 54, GameConfig.COLOR_UI_GOLD)
 
-	_centered_text(c, font, Vector2(plaque.get_center().x, plaque.position.y + 186.0), "15 CHAMBERS · 3 SIGNATURE WEAPONS · 5 GIANT MAPS", 15, GameConfig.COLOR_TEXT_MAIN)
+	_centered_text(c, font, Vector2(plaque.get_center().x, plaque.position.y + 186.0), "CHROMA MIMIC · 2 SKILL WEAPONS · 5 GIANT MAPS", 15, GameConfig.COLOR_TEXT_MAIN)
 	_centered_text(c, font, Vector2(plaque.get_center().x, plaque.position.y + 216.0), "GHOST MAZE · GIANT TOILET · MECH KEYBOARD · BATHHOUSE · POCKET WATCH", 12, GameConfig.COLOR_TEXT_SUB)
 
 	# 主按钮 PLAY NOW
@@ -720,7 +715,7 @@ func _draw_title_screen(c: Control, font: Font, vp: Vector2, mouse_pos: Vector2)
 	var keys: Array[Dictionary] = [
 		{"k": "WASD", "v": "MOVE", "c": GameConfig.COLOR_UI_GOLD},
 		{"k": "LMB", "v": "FIRE", "c": GameConfig.COLOR_UI_CRIMSON},
-		{"k": "1-3", "v": "WEAPONS", "c": GameConfig.COLOR_BARRETT},
+		{"k": "1-2", "v": "WEAPONS", "c": GameConfig.COLOR_BARRETT},
 		{"k": "SPACE", "v": "ESCAPE", "c": GameConfig.COLOR_UI_CYAN},
 		{"k": "Q/E", "v": "CYCLE", "c": GameConfig.COLOR_UI_GOLD},
 		{"k": "SHIFT", "v": "DASH", "c": GameConfig.COLOR_UI_CYAN},
@@ -777,7 +772,7 @@ func _draw_outcome_modal(c: Control, font: Font, vp: Vector2, mouse_pos: Vector2
 	var l_chips := shape_summary if is_victory else keep_summary
 	_draw_choice_card(c, font, keep_r, l_title, l_sub, "[E]", "BEST KEEP: R%d" % best_room_inherit, l_chips, GameConfig.COLOR_UI_GOLD, GameConfig.COLOR_UI_GOLD_TOP, GameConfig.COLOR_UI_GOLD_BOT, l_btn, hover_left, not can_left)
 
-	var r_chips := "PURE RANKED · BARRETT/PAN/TANK RESET · SPRING Lv1"
+	var r_chips := "PURE RANKED · BARRETT/PAN RESET · SPRING Lv1"
 	_draw_choice_card(c, font, reset_r, "PURE RESTART", "FRESH RUN · NO CARRYOVER", "[R]", "BEST PURE: R%d" % best_room_pure, r_chips, GameConfig.COLOR_UI_CYAN, GameConfig.COLOR_UI_CYAN_TOP, GameConfig.COLOR_UI_CYAN_BOT, "PURE RESTART [R]", hover_right, false)
 
 	var guard_txt := ("SELECT MODE (%.2fs GUARD)" % _panel_lock_timer) if _panel_lock_timer > 0.0 else "CLICK A CARD OR PRESS [E / R / ENTER]"

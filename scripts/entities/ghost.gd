@@ -10,7 +10,6 @@ signal wall_slammed(ghost: GhostEntity, pos: Vector2)
 signal blink_performed(pos: Vector2)
 signal blink_land_wave(pos: Vector2, radius: float)
 signal mud_dropped(mud_rect: Rect2, life: float)
-signal tank_struck(pos: Vector2)
 signal split_requested(pos: Vector2, level: int)
 signal died(ghost: GhostEntity, pos: Vector2, reason: String)
 
@@ -21,6 +20,7 @@ enum GhostState {
 	RECOVER,
 	BLINK_WINDUP,
 	FLEE,
+	SUSPICIOUS, # 丢失伪装目标后围绕最后消失点疑惑巡逻
 }
 
 var ground_z: float = 0.0
@@ -46,8 +46,9 @@ var _charges_left: int = 1
 var _blink_cooldown: float = 3.2
 var _blink_target: Vector2 = Vector2.ZERO
 var _mud_timer: float = 1.6
-var _tank_hit_cd: float = 0.0
 var _env_force: Vector2 = Vector2.ZERO
+var _suspicious_pos: Vector2 = Vector2.ZERO
+var _suspicious_timer: float = 0.0
 var _floor_slippery: bool = false
 
 var _freeze_timer: float = 0.0
@@ -112,8 +113,8 @@ func setup_ghost(
 	_charge_cooldown = maxf(1.8, GameConfig.GHOST_CHARGE_COOLDOWN - float(shape_level - 1) * 0.25)
 	_blink_cooldown = randf_range(2.2, GameConfig.BLINKER_COOLDOWN)
 	_mud_timer = randf_range(1.0, GameConfig.BRUTE_MUD_INTERVAL)
-	_tank_hit_cd = 0.0
 	_env_force = Vector2.ZERO
+	_suspicious_timer = 0.0
 	_floor_slippery = false
 	_charges_left = 1
 	_freeze_timer = 0.0
@@ -138,6 +139,12 @@ func get_spawn_delay() -> float:
 
 func is_spawning() -> bool:
 	return _spawn_delay > 0.0
+
+
+func alert_to_position(world_pos: Vector2, aggressive: bool = true) -> void:
+	_suspicious_pos = world_pos
+	_suspicious_timer = GameConfig.MIMIC_SUSPICIOUS_TIME
+	state = GhostState.CHASE if aggressive else GhostState.SUSPICIOUS
 
 
 func is_frozen() -> bool:
@@ -214,7 +221,6 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 	_anim_time += delta
 	_hit_flash_timer = maxf(0.0, _hit_flash_timer - delta)
 	_slam_damage_cooldown = maxf(0.0, _slam_damage_cooldown - delta)
-	_tank_hit_cd = maxf(0.0, _tank_hit_cd - delta)
 	_update_trail(delta, state == GhostState.CHARGE or is_slam_armed())
 	if is_dead:
 		visible = false
@@ -291,7 +297,7 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 	var target_pos := player.global_position
 	var prev_pos := global_position
 	var r_bound := get_radius() * GameConfig.GHOST_COLLISION_SCALE
-	if physics != null and not player.is_tank_active():
+	if physics != null:
 		target_pos = physics.next_waypoint(global_position, target_pos, r_bound)
 	var to_target := target_pos - global_position
 	var dist := global_position.distance_to(player.global_position)
@@ -325,24 +331,15 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 			var msz := GameConfig.BRUTE_MUD_SIZE
 			mud_dropped.emit(Rect2(global_position - msz * 0.5, msz), GameConfig.BRUTE_MUD_LIFE)
 
-	# 黄金战车激活：所有女鬼惊恐逃窜
-	if player.is_tank_active():
-		state = GhostState.FLEE
-		var away := (-(player.global_position - global_position)).normalized()
-		if away.length_squared() < 0.01:
-			away = Vector2.UP
-		var jitter := Vector2(-away.y, away.x) * sin(_anim_time * 12.0) * 0.35
-		global_position += (away + jitter).normalized() * base_speed * GameConfig.GHOST_FLEE_SPEED_MULT * delta
-	else:
-		if state == GhostState.FLEE:
-			state = GhostState.CHASE
-		var blinking := state == GhostState.BLINK_WINDUP
-		_step_ai(delta, player, room_rect, base_speed, dist, dir_to_target, physics)
-		if physics != null:
-			if blinking:
-				prev_pos = global_position
-			else:
-				global_position = prev_pos + (global_position - prev_pos).limit_length(to_target.length())
+	if state == GhostState.FLEE:
+		state = GhostState.CHASE
+	var blinking := state == GhostState.BLINK_WINDUP
+	_step_ai(delta, player, room_rect, base_speed, dist, dir_to_target, physics)
+	if physics != null:
+		if blinking:
+			prev_pos = global_position
+		else:
+			global_position = prev_pos + (global_position - prev_pos).limit_length(to_target.length())
 
 	global_position += _env_force * delta
 	if physics != null:
@@ -355,23 +352,13 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 		global_position.x = clampf(global_position.x, room_rect.position.x + r_bound, room_rect.end.x - r_bound)
 		global_position.y = clampf(global_position.y, room_rect.position.y + r_bound, room_rect.end.y - r_bound)
 
-	# 碰撞互动：黄金战车冲撞伤害（带冷却+撞退，不再一帧秒光盾鬼）
-	var touch_dist := get_radius() + (GameConfig.TANK_RADIUS if player.is_tank_active() else GameConfig.PLAYER_RADIUS * 0.78)
+	# 碰撞互动：抓捕玩家
+	var touch_dist := get_radius() + GameConfig.PLAYER_RADIUS * 0.78
 	var touching := global_position.distance_to(player.global_position) <= touch_dist
 	if touching and physics != null:
 		touching = not physics.is_line_blocked(global_position, player.global_position)
 	if touching and not player.is_airborne():
-		if player.is_tank_active():
-			if _tank_hit_cd <= 0.0:
-				_tank_hit_cd = GameConfig.TANK_TOUCH_COOLDOWN
-				var push_dir := (global_position - player.global_position).normalized()
-				if push_dir.length_squared() < 0.01:
-					push_dir = Vector2.UP
-				apply_knockback(push_dir * 580.0, true)
-				tank_struck.emit(global_position)
-				take_damage(GameConfig.TANK_TOUCH_DAMAGE, "CRUSHED!", true)
-		else:
-			player_caught.emit(global_position)
+		player_caught.emit(global_position)
 
 	queue_redraw()
 
@@ -586,7 +573,7 @@ func _draw() -> void:
 	if state == GhostState.FLEE:
 		var fnt := ThemeDB.fallback_font
 		if fnt != null:
-			draw_string(fnt, Vector2(-4, -r * 2.6 - 14), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, GameConfig.COLOR_TANK)
+			draw_string(fnt, Vector2(-4, -r * 2.6 - 14), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, GameConfig.COLOR_GOLD)
 
 	if is_frozen():
 		var ice_box := Rect2(-r - 8, -r * 2.4 - 10, (r + 8) * 2.0, r * 2.5)

@@ -61,5 +61,5 @@ func _draw() -> void:
 		var p: Vector2 = w["pos"]
 		var ang := (w["dir"] as Vector2).angle()
 		var life := clampf(float(w["life"]) / 0.48, 0.0, 1.0)
-		var col := Color(GameConfig.COLOR_TANK.r, GameConfig.COLOR_TANK.g, GameConfig.COLOR_TANK.b, life * 0.92)
+		var col := Color(GameConfig.COLOR_GOLD.r, GameConfig.COLOR_GOLD.g, GameConfig.COLOR_GOLD.b, life * 0.92)
 		draw_arc(p - Vector2(0, 10), 34.0, ang - 1.1, ang + 1.1, 16, col, 8.0 * life + 2.0)
