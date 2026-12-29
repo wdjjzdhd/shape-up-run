@@ -1,5 +1,5 @@
 param(
-	[ValidateSet("headless", "logic", "kb", "mimic", "capture", "all")]
+	[ValidateSet("headless", "logic", "kb", "mimic", "themes", "capture", "all")]
 	[string]$Mode = "all",
 	[switch]$Import,
 	[int]$TimeoutSeconds = 45
@@ -76,6 +76,9 @@ if ($Mode -in @("kb", "all")) {
 }
 if ($Mode -in @("mimic", "all")) {
 	Invoke-GodotCheck -Label "JELLY_MIMIC_E2E" -GodotArgs @("--headless", "--path", ".", "-s", "res://tests/jelly_mimic_e2e_smoke.gd", "--quit-after", "120") -MustMatch "SMOKE_WALL_MIMIC_E2E_OK"
+}
+if ($Mode -in @("themes", "all")) {
+	Invoke-GodotCheck -Label "ALL_THEMES_E2E" -GodotArgs @("--headless", "--path", ".", "-s", "res://tests/all_themes_e2e_smoke.gd", "--quit-after", "180") -MustMatch "SMOKE_ALL_5_THEMES_OK"
 }
 if ($Mode -in @("capture", "all")) {
 	Invoke-GodotCheck -Label "CAPTURE_UI" -GodotArgs @("--path", ".", "-s", "res://tests/capture_ui.gd", "--quit-after", "120") -MustMatch "CAPTURE_UI_OK"

@@ -22,7 +22,7 @@ func _capture() -> void:
 	main._hud._intro_timer = 0.0
 	main._clear_ghosts()
 
-	# 1. KB CHASM 全览
+	# 1. 全部 5 主题立体地图全览
 	main._camera.zoom = Vector2(0.45, 0.45)
 	main._snap_camera(GameConfig.ROOM_RECT.get_center())
 	main._sync_hud_state()
@@ -30,6 +30,48 @@ func _capture() -> void:
 	if not await _save_shot("kb_chasm_overview.png"):
 		quit(1)
 		return
+
+	var theme_shots := [
+		[MapCatalog.ThemeId.MAZE, "theme_manor_overview.png"],
+		[MapCatalog.ThemeId.TOILET, "theme_toilet_overview.png"],
+		[MapCatalog.ThemeId.BATHTUB, "theme_bath_overview.png"],
+		[MapCatalog.ThemeId.CLOCK, "theme_clock_overview.png"],
+	]
+	var door_types: Array[int] = [GameConfig.DoorType.BARRETT, GameConfig.DoorType.SPRING, GameConfig.DoorType.MYSTERY]
+	for item in theme_shots:
+		rv.load_theme_layout(int(item[0]), "normal", door_types)
+		main._snap_camera(GameConfig.ROOM_RECT.get_center())
+		main._sync_hud_state()
+		await _wait_frames(4)
+		if not await _save_shot(str(item[1])):
+			quit(1)
+			return
+
+	# 切回澡堂抓取粉红香皂墙彩虹 hue 滑轨融墙特写！
+	rv.load_theme_layout(MapCatalog.ThemeId.BATHTUB, "normal", door_types)
+	main._camera.zoom = Vector2(1.25, 1.25)
+	p.global_position = Vector2(880.0, 1596.0)
+	p.ground_z = 0.0
+	p.z_height = 0.0
+	p.z_velocity = 0.0
+	p._knockback_vel = Vector2.ZERO
+	p._was_airborne = false
+	p._dash_dir = Vector2.UP
+	p._dash_timer = 0.16
+	p.update_player(0.03, rv.obstacles, rv.room_rect, rv)
+	main._snap_camera(Vector2(880.0, 1538.0))
+	main._sync_hud_state()
+	await _wait_frames(4)
+	if not await _save_shot("mimic_wall_soap_hue.png"):
+		quit(1)
+		return
+
+	# 恢复首房 KB CHASM 继续抓实机图
+	main._start_new_run(false)
+	main._hud._intro_timer = 0.0
+	main._clear_ghosts()
+	rv = main._room_view
+	p = main._player
 
 	# 2. 开局干净实战视角
 	main._camera.zoom = GameConfig.CAMERA_ZOOM

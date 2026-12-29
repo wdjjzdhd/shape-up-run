@@ -340,10 +340,6 @@ func _process(delta: float) -> void:
 		if is_instance_valid(g) and not g.is_dead:
 			g.set_env_state(_room_view.sample_env_force(g.global_position, false), _room_view.is_point_slippery(g.global_position))
 			g.update_ghost(world_dt, _player, _room_view.room_rect, _room_view.obstacles, _room_number, _room_view)
-			# 马桶中央旋涡地形杀：把鬼拍进/炸进洞口直接“冲走了!”瞬杀！
-			if _room_view.is_in_toilet_kill_hole(g.global_position) and not g.is_spawning():
-				_sfx.play("flush")
-				g.take_damage(9999.0, "FLUSHED!", true)
 			# 浴缸橡皮鸭“嘎!”弹飞女鬼！
 			var duck_g := _room_view.check_special_pad_launch(g.global_position, false)
 			if bool(duck_g.get("triggered", false)) and _room_view.theme_id == MapCatalog.ThemeId.BATHTUB:
@@ -407,7 +403,10 @@ func _check_world_interactions() -> void:
 	# 2.5 主题机关（键盘 SPACE/ESC/ENTER、澡堂 3 只橡皮鸭、马桶手动冲水按钮）
 	var sp_pad := _room_view.check_special_pad_launch(p_pos, true)
 	if bool(sp_pad.get("manual_flush", false)):
-		_fx.spawn_ring(_room_view.room_rect.get_center(), MapCatalog.TOILET_HOLE_R + 180.0, Color("#55d6ff"), 0.55)
+		var vi := _room_view.get_vortex_info()
+		var vc: Vector2 = vi.get("center", _room_view.room_rect.get_center())
+		var vr: float = float(vi.get("hole_r", 320.0)) + 180.0
+		_fx.spawn_ring(vc, vr, Color("#55d6ff"), 0.55)
 		_fx.spawn_text(p_pos + Vector2(0, -36), "FLUSH!", Color("#80eeff"), 1.2)
 		_shake_strength = maxf(_shake_strength, 11.0)
 	elif bool(sp_pad.get("triggered", false)):
@@ -421,12 +420,6 @@ func _check_world_interactions() -> void:
 			for g in _ghosts:
 				if is_instance_valid(g) and not g.is_dead and g.global_position.distance_to(p_pos) <= 280.0:
 					g.apply_knockback((g.global_position - p_pos).normalized() * 680.0, true)
-	if not airborne and _room_view.is_in_toilet_kill_hole(p_pos) and _spike_cooldown <= 0.0:
-		_sfx.play("flush")
-		if _player.take_damage(1, _room_view.room_rect.get_center()):
-			_spike_cooldown = 0.85
-			_player.launch_spring(Vector2.DOWN, 520.0, 520.0)
-			_fx.spawn_text(p_pos + Vector2(0, -34), "NEAR FLUSH!", Color("#80eeff"), 1.1)
 
 	# 3. 尖刺伤害（鬼影宅邸仅在弹出态伤人）
 	if not airborne and _spike_cooldown <= 0.0 and _room_view.is_spike_active():

@@ -1,24 +1,10 @@
 class_name RoomRenderer
 extends RefCounted
 
-## 非平面地图统一 3/4 斜俯视像素风渲染器。
-## 严格读取 MapSchema 布局与实时闸门状态，保证视觉与 WorldPhysics / HUD 100% 同源对齐。
+## 非平面地图统一 3/4 斜俯视像素风渲染器（5 主题专属色板 + 特色地貌机关 + 同源融墙色）。
+## 严格读取 MapSchema 布局、env_zones 与实时闸门状态，保证视觉与 WorldPhysics / HUD 100% 同源对齐。
 
 const INK := Color("#100e1c")
-const DECK_LOW_A := Color("#2c3452")
-const DECK_LOW_B := Color("#252c46")
-const DECK_HIGH_A := Color("#455078")
-const DECK_HIGH_B := Color("#3b4569")
-const CLIFF_SIDE := Color("#1e2338")
-const CLIFF_TRIM := Color("#6b79a8")
-const PIT_VOID := Color("#080712")
-const PIT_TRACE := Color("#1c3a40")
-const RAMP_BASE := Color("#55628f")
-const RAMP_STEP := Color("#7d8dc4")
-const HIGH_WALL_TOP := Color("#3a4361")
-const HIGH_WALL_SIDE := Color("#1d2236")
-const LOW_WALL_TOP := Color("#dce1ec")
-const LOW_WALL_SIDE := Color("#8894ad")
 const GATE_RED := Color("#ff4769")
 const GATE_GREEN := Color("#4ef29b")
 const GATE_BODY := Color("#2b3047")
@@ -27,15 +13,145 @@ const SPACE_TOP := Color("#ffbf3f")
 const SPACE_HI := Color("#ffe066")
 const SPACE_SIDE := Color("#b56718")
 
+# 各主题基础地貌配色表（低层、高层、断崖、斜坡、深坑、默认高/矮墙、边框）
+const THEME_PALETTES := {
+	MapCatalog.ThemeId.KEYBOARD: {
+		"bg_void": Color("#171a2b"),
+		"frame": Color("#b5bdd1"),
+		"low_a": Color("#2c3452"),
+		"low_b": Color("#252c46"),
+		"high_a": Color("#455078"),
+		"high_b": Color("#3b4569"),
+		"cliff": Color("#1e2338"),
+		"trim": Color("#6b79a8"),
+		"pit": Color("#080712"),
+		"pit_fx": Color("#1c3a40"),
+		"pit_label": "CHASM · PIT KO!",
+		"ramp_base": Color("#55628f"),
+		"ramp_step": Color("#7d8dc4"),
+		"hw_top": Color("#3a4361"),
+		"hw_side": Color("#1d2236"),
+		"lw_top": Color("#dce1ec"),
+		"lw_side": Color("#8894ad"),
+		"door_pillar": Color("#5f6b94"),
+		"door_trim": Color("#9fb0e0"),
+	},
+	MapCatalog.ThemeId.MAZE: {
+		"bg_void": Color("#161524"),
+		"frame": Color("#5a6799"),
+		"low_a": Color("#3b3145"),
+		"low_b": Color("#32293b"),
+		"high_a": Color("#304366"),
+		"high_b": Color("#273754"),
+		"cliff": Color("#1c1c30"),
+		"trim": Color("#6f84c2"),
+		"pit": Color("#0d0814"),
+		"pit_fx": Color("#472038"),
+		"pit_label": "CRYPT · PIT KO!",
+		"ramp_base": Color("#5a3245"),
+		"ramp_step": Color("#8c4a63"),
+		"hw_top": Color("#6376ad"),   # 高饱和蓝紫石墙 → 彩虹 hue 融墙！
+		"hw_side": Color("#3d4e85"),
+		"lw_top": Color("#7589cc"),
+		"lw_side": Color("#44538a"),
+		"door_pillar": Color("#5a6799"),
+		"door_trim": Color("#96a9e0"),
+	},
+	MapCatalog.ThemeId.TOILET: {
+		"bg_void": Color("#162630"),
+		"frame": Color("#f4f8ff"),
+		"low_a": Color("#e4effa"),
+		"low_b": Color("#d5e5f5"),
+		"high_a": Color("#f5f9ff"),
+		"high_b": Color("#e6f0fc"),
+		"cliff": Color("#8aa4bf"),
+		"trim": Color("#6ec2f0"),
+		"pit": Color("#0c2440"),
+		"pit_fx": Color("#2ca2e0"),
+		"pit_label": "DRAIN · FLUSH KO!",
+		"ramp_base": Color("#c8d7eb"),
+		"ramp_step": Color("#edf4ff"),
+		"hw_top": Color("#eef4fc"),   # 瓷白高墙 → 明暗 value 融墙！
+		"hw_side": Color("#b6c6db"),
+		"lw_top": Color("#f7f9ff"),
+		"lw_side": Color("#c7d2e6"),
+		"door_pillar": Color("#9fb4c7"),
+		"door_trim": Color("#e3f0fa"),
+	},
+	MapCatalog.ThemeId.BATHTUB: {
+		"bg_void": Color("#142f36"),
+		"frame": Color("#f7fbff"),
+		"low_a": Color("#6ed4e8"),
+		"low_b": Color("#5bc3d9"),
+		"high_a": Color("#ba7e4e"),
+		"high_b": Color("#a36b3f"),
+		"cliff": Color("#6e4424"),
+		"trim": Color("#f2c17e"),
+		"pit": Color("#0f2c3d"),
+		"pit_fx": Color("#3896ad"),
+		"pit_label": "DRAIN · PIT KO!",
+		"ramp_base": Color("#b37846"),
+		"ramp_step": Color("#db9e67"),
+		"hw_top": Color("#ff9cb8"),   # 高饱和粉红香皂墙 → 彩虹 hue 融墙！
+		"hw_side": Color("#db6e8f"),
+		"lw_top": Color("#ffb3c9"),
+		"lw_side": Color("#d47492"),
+		"door_pillar": Color("#a86f44"),
+		"door_trim": Color("#d9a273"),
+	},
+	MapCatalog.ThemeId.CLOCK: {
+		"bg_void": Color("#1b142e"),
+		"frame": Color("#d49e35"),
+		"low_a": Color("#e8dfcc"),
+		"low_b": Color("#d9ceb6"),
+		"high_a": Color("#f5edd8"),
+		"high_b": Color("#ebe0c5"),
+		"cliff": Color("#75521d"),
+		"trim": Color("#ffd859"),
+		"pit": Color("#140d21"),
+		"pit_fx": Color("#523a1d"),
+		"pit_label": "SHAFT · PIT KO!",
+		"ramp_base": Color("#ba8d36"),
+		"ramp_step": Color("#e6b953"),
+		"hw_top": Color("#e8b43c"),   # 高饱和黄铜齿轮墙 → 彩虹 hue 融墙！
+		"hw_side": Color("#bd8822"),
+		"lw_top": Color("#f2c652"),
+		"lw_side": Color("#b8861f"),
+		"door_pillar": Color("#b8892c"),
+		"door_trim": Color("#f0c969"),
+	},
+}
 
-## 返回与墙体渲染 100% 同源的融墙目标色（南面撞高墙取立面色，矮墙取亮顶面色）。
-static func get_wall_meld_color(wd: Dictionary, hit_normal: Vector2 = Vector2.DOWN) -> Color:
+
+static func get_palette(theme_id: int) -> Dictionary:
+	return THEME_PALETTES.get(theme_id, THEME_PALETTES[MapCatalog.ThemeId.KEYBOARD])
+
+
+## 返回与墙体渲染 100% 同源的融墙目标色（彩色主题墙走 hue 滑轨，灰白/深暗墙走 value 滑轨）。
+static func get_wall_meld_color(wd: Dictionary, hit_normal: Vector2 = Vector2.DOWN, theme_id: int = MapCatalog.ThemeId.KEYBOARD) -> Color:
 	if not wd.has("kind"):
 		return GATE_BODY
+	var style := str(wd.get("style", ""))
 	var is_high := int(wd.get("kind", MapSchema.WallKind.LOW_WALL)) == MapSchema.WallKind.HIGH_WALL
+	match style:
+		"manor_stone":
+			return Color("#3d4e85") if (is_high and hit_normal.y > 0.5) else (Color("#6376ad") if is_high else Color("#7589cc"))
+		"toilet_porcelain":
+			return Color("#b6c6db") if hit_normal.y > 0.5 else Color("#eef4fc")
+		"toilet_roll":
+			return Color("#f7f9ff")
+		"bath_soap":
+			return Color("#db6e8f") if (is_high and hit_normal.y > 0.5) else (Color("#ff9cb8") if is_high else Color("#ffb3c9"))
+		"bath_wood":
+			return Color("#8f5a30") if hit_normal.y > 0.5 else Color("#c98850")
+		"clock_gear":
+			return Color("#bd8822") if (is_high and hit_normal.y > 0.5) else (Color("#e8b43c") if is_high else Color("#f2c652"))
+		"clock_brass":
+			return Color("#996e1c") if hit_normal.y > 0.5 else Color("#d9a234")
+	var pal := get_palette(theme_id)
 	if is_high:
-		return HIGH_WALL_SIDE if hit_normal.y > 0.5 else HIGH_WALL_TOP
-	return LOW_WALL_TOP
+		return (pal["hw_side"] if hit_normal.y > 0.5 else pal["hw_top"]) as Color
+	return pal["lw_top"] as Color
 
 
 static func draw_layout(
@@ -51,43 +167,40 @@ static func draw_layout(
 	springs: Array[Dictionary],
 	spikes: Array[Dictionary],
 	lock_pads: Array[Dictionary],
-	pickups: Array[Dictionary]
+	pickups: Array[Dictionary],
+	env_state: Dictionary = {}
 ) -> void:
+	var theme_id: int = int(layout.get("theme_id", MapCatalog.ThemeId.KEYBOARD))
+	var pal := get_palette(theme_id)
 	var br: Rect2 = layout.get("bounds_rect", GameConfig.ROOM_RECT)
 	var bg_area := br.grow(GameConfig.WORLD_BG_MARGIN)
-	canvas.draw_rect(bg_area, Color("#171a2b"))
+	canvas.draw_rect(bg_area, pal["bg_void"] as Color)
 
-	# 外壳键盘金属大底座 + USB 线视觉锚点
-	var cord_pts := PackedVector2Array([
-		Vector2(br.get_center().x, br.position.y - 16.0),
-		Vector2(br.get_center().x - 36.0, br.position.y - 72.0),
-		Vector2(br.get_center().x + 44.0, br.position.y - 128.0),
-		Vector2(br.get_center().x - 18.0, br.position.y - 196.0),
-	])
-	canvas.draw_polyline(cord_pts, INK, 24.0, true)
-	canvas.draw_polyline(cord_pts, Color("#495270"), 12.0, true)
-	canvas.draw_rect(br.grow(30.0), Color(0.03, 0.04, 0.08, 0.55))
-	canvas.draw_rect(br.grow(20.0), INK)
-	canvas.draw_rect(br.grow(10.0), Color("#b5bdd1"))
-	canvas.draw_rect(br, DECK_LOW_B)
+	_draw_outer_shell(canvas, font, theme_id, pal, br, anim_time)
 
-	# 1. 绘制地板层、高台断崖立体厚度、深渊 PIT 与线性斜坡 SLOPE
+	# 1. 绘制地板层、传送带（在斜坡之下避免压边）、高台断崖立体厚度、深渊 PIT 与线性斜坡 SLOPE
 	var surfaces: Array = layout.get("surfaces", [])
+	for sf in surfaces:
+		var sd: Dictionary = sf
+		if int(sd["kind"]) == MapSchema.SurfaceKind.FLOOR:
+			_draw_floor_surface(canvas, font, theme_id, pal, sd, sd["rect"] as Rect2, anim_time)
+	_draw_theme_env_zones(canvas, font, layout, surfaces, anim_time, env_state, true)
 	for sf in surfaces:
 		var sd: Dictionary = sf
 		var kind: int = int(sd["kind"])
 		var sr: Rect2 = sd["rect"]
-		if kind == MapSchema.SurfaceKind.FLOOR:
-			_draw_floor_surface(canvas, font, sd, sr)
-		elif kind == MapSchema.SurfaceKind.PIT:
-			_draw_pit_surface(canvas, font, sr, anim_time)
+		if kind == MapSchema.SurfaceKind.PIT:
+			_draw_pit_surface(canvas, font, theme_id, pal, sr, anim_time, env_state)
 		elif kind == MapSchema.SurfaceKind.SLOPE:
-			_draw_slope_surface(canvas, sd, sr, anim_time)
+			_draw_slope_surface(canvas, pal, sd, sr, anim_time)
 
-	# 2. 专属踏板（SPACEBAR 超长定向飞越巨键）
+	# 1.5 主题专属动态机关层（旋涡水纹、冲水键、蒸汽喷泉、橡皮鸭、表盘指针）
+	_draw_theme_env_zones(canvas, font, layout, surfaces, anim_time, env_state, false)
+
+	# 2. 专属踏板（SPACEBAR 等）
 	var pads: Array = layout.get("special_pads", [])
 	for pad in pads:
-		_draw_special_pad(canvas, font, pad as Dictionary, anim_time)
+		_draw_special_pad(canvas, font, pad as Dictionary, surfaces, anim_time)
 
 	# 3. 双区单向内闸导引电路线 + 踩踏板
 	var gates: Array = layout.get("gates", [])
@@ -97,12 +210,11 @@ static func draw_layout(
 		var is_open := bool(open_gates.get(gid, false))
 		var g_rect: Rect2 = gd["rect"]
 		var pp: Vector2 = gd["pad_pos"]
-		# 电路连线（无须文字也能 1 秒看懂踩亮踏板开闸！）
+		var pad_z := _sample_z_quick(surfaces, pp)
 		var line_col := GATE_GREEN if is_open else CAUTION_YELLOW
-		canvas.draw_line(pp, g_rect.get_center(), INK, 10.0)
-		canvas.draw_line(pp, g_rect.get_center(), line_col, 4.0)
-		# 踏板本体（严格按北高台 z=32 抬高绘制）
-		var pv := pp - Vector2(0.0, MapSchema.ELEV_HIGH)
+		canvas.draw_line(pp - Vector2(0.0, pad_z), g_rect.get_center() - Vector2(0.0, MapSchema.ELEV_HIGH), INK, 10.0)
+		canvas.draw_line(pp - Vector2(0.0, pad_z), g_rect.get_center() - Vector2(0.0, MapSchema.ELEV_HIGH), line_col, 4.0)
+		var pv := pp - Vector2(0.0, pad_z)
 		var pr: float = float(gd.get("pad_radius", 42.0))
 		canvas.draw_circle(pv + Vector2(0, 6), pr, Color(0, 0, 0, 0.35))
 		canvas.draw_circle(pv, pr + 4.0, INK)
@@ -111,12 +223,12 @@ static func draw_layout(
 		_centered_text(canvas, font, pv + Vector2(0, 5.0), p_txt, 14, INK)
 
 	# 4. 弹簧、地刺、锁板与奖励球（抬高至各自所在平面高度）
-	_draw_props(canvas, font, layout, anim_time, springs, spikes, lock_pads, pickups)
+	_draw_props(canvas, font, theme_id, layout, anim_time, springs, spikes, lock_pads, pickups, env_state)
 
-	# 5. 高墙（高 56px 全程挡人鬼射线）与矮障（18px 可跳机械轴）
+	# 5. 高墙与矮障（按主题/style 渲染）
 	var walls: Array = layout.get("walls", [])
 	for wd in walls:
-		_draw_wall(canvas, wd as Dictionary)
+		_draw_wall(canvas, theme_id, pal, wd as Dictionary, anim_time)
 
 	# 6. 内闸立体卷帘闸门本体
 	for gt in gates:
@@ -124,52 +236,147 @@ static func draw_layout(
 		var gid := str(gd["id"])
 		_draw_gate(canvas, font, gd, bool(open_gates.get(gid, false)), maxf(0.0, float(gate_timers.get(gid, 0.0))))
 
-	# 7. Zone B 出口 2.5D 立体铁闸传送门（全部严格抬高到 z=32）
-	_draw_doors(canvas, font, doors, doors_unlocked, door_open_anim, anim_time)
+	# 7. Zone B 出口 2.5D 立体铁闸传送门
+	_draw_doors(canvas, font, pal, doors, doors_unlocked, door_open_anim, anim_time)
 
 
-static func _draw_floor_surface(canvas: CanvasItem, font: Font, sd: Dictionary, sr: Rect2) -> void:
+static func _draw_outer_shell(canvas: CanvasItem, font: Font, theme_id: int, pal: Dictionary, br: Rect2, anim_time: float) -> void:
+	canvas.draw_rect(br.grow(30.0), Color(0.03, 0.04, 0.08, 0.55))
+	canvas.draw_rect(br.grow(20.0), INK)
+	canvas.draw_rect(br.grow(10.0), pal["frame"] as Color)
+	canvas.draw_rect(br, pal["low_b"] as Color)
+
+	match theme_id:
+		MapCatalog.ThemeId.KEYBOARD:
+			var cord_pts := PackedVector2Array([
+				Vector2(br.get_center().x, br.position.y - 16.0),
+				Vector2(br.get_center().x - 36.0, br.position.y - 72.0),
+				Vector2(br.get_center().x + 44.0, br.position.y - 128.0),
+				Vector2(br.get_center().x - 18.0, br.position.y - 196.0),
+			])
+			canvas.draw_polyline(cord_pts, INK, 24.0, true)
+			canvas.draw_polyline(cord_pts, Color("#495270"), 12.0, true)
+		MapCatalog.ThemeId.MAZE:
+			# 宅邸四角暖黄壁灯
+			for lp in [
+				Vector2(br.position.x + 76, br.position.y + 76),
+				Vector2(br.end.x - 76, br.position.y + 76),
+				Vector2(br.position.x + 76, br.end.y - 76),
+				Vector2(br.end.x - 76, br.end.y - 76),
+			]:
+				var gr := 96.0 + sin(anim_time * 4.0 + lp.x) * 8.0
+				canvas.draw_circle(lp, gr, Color(1.0, 0.78, 0.34, 0.14))
+				canvas.draw_circle(lp, 14.0, INK)
+				canvas.draw_circle(lp, 8.0, Color("#ffd15c"))
+		MapCatalog.ThemeId.TOILET:
+			# 北部巨型瓷水箱背框
+			var cx := br.get_center().x
+			canvas.draw_rect(Rect2(cx - 420.0, br.position.y - 52.0, 840.0, 56.0), INK)
+			canvas.draw_rect(Rect2(cx - 410.0, br.position.y - 44.0, 820.0, 42.0), Color("#eef5ff"))
+			_centered_text(canvas, font, Vector2(cx, br.position.y - 18.0), "CISTERN", 16, Color("#567494", 0.75))
+		MapCatalog.ThemeId.BATHTUB:
+			# 顶部镀铬大水龙头
+			var cx := br.get_center().x
+			canvas.draw_rect(Rect2(cx - 56.0, br.position.y - 62.0, 112.0, 68.0), INK)
+			canvas.draw_rect(Rect2(cx - 44.0, br.position.y - 50.0, 88.0, 48.0), Color("#c6d6e6"))
+		MapCatalog.ThemeId.CLOCK:
+			# 顶部黄铜怀表表冠
+			var cx := br.get_center().x
+			canvas.draw_rect(Rect2(cx - 58.0, br.position.y - 70.0, 116.0, 68.0), INK)
+			canvas.draw_rect(Rect2(cx - 46.0, br.position.y - 58.0, 92.0, 46.0), Color("#e8b948"))
+
+
+static func _draw_floor_surface(canvas: CanvasItem, font: Font, theme_id: int, pal: Dictionary, sd: Dictionary, sr: Rect2, anim_time: float) -> void:
 	var z_val := float(sd.get("z", 0.0))
 	var lift := z_val
 	var top_r := Rect2(sr.position.x, sr.position.y - lift, sr.size.x, sr.size.y)
+	var style := str(sd.get("style", ""))
+	var slippery := bool(sd.get("slippery", false))
+
 	if z_val > 1.0:
-		# 南沿断崖 32px 立体立面厚度与投射阴影
 		canvas.draw_rect(Rect2(sr.position.x, sr.end.y, sr.size.x, 14.0), Color(0, 0, 0, 0.42))
-		canvas.draw_rect(Rect2(sr.position.x, sr.end.y - lift, sr.size.x, lift), CLIFF_SIDE)
+		canvas.draw_rect(Rect2(sr.position.x, sr.end.y - lift, sr.size.x, lift), pal["cliff"] as Color)
 		canvas.draw_rect(Rect2(sr.position.x, sr.end.y - 4.0, sr.size.x, 4.0), INK)
-	canvas.draw_rect(top_r, DECK_HIGH_B if z_val > 1.0 else DECK_LOW_B)
-	# 键帽棋盘格纹理（低层暗沉，高层明亮清晰，一眼区分高低层！）
+
+	var col_b := (pal["high_b"] if z_val > 1.0 else pal["low_b"]) as Color
+	var col_a := (pal["high_a"] if z_val > 1.0 else pal["low_a"]) as Color
+	if theme_id == MapCatalog.ThemeId.BATHTUB:
+		if slippery:
+			col_b = Color("#58c6dc")
+			col_a = Color("#74dcf0")
+		else:
+			col_b = Color("#9e6b43") if z_val < 1.0 else Color("#b87b4b")
+			col_a = Color("#b0784c") if z_val < 1.0 else Color("#c98956")
+	elif style == "carpet" or style == "sanctum":
+		col_b = Color("#4a2538")
+		col_a = Color("#5c2e46")
+
+	canvas.draw_rect(top_r, col_b)
 	var tile := 96.0
 	var cols := int(ceil(top_r.size.x / tile))
 	var rows := int(ceil(top_r.size.y / tile))
-	var col_a := DECK_HIGH_A if z_val > 1.0 else DECK_LOW_A
-	for row in range(rows):
-		for col in range(cols):
-			if (row + col) % 2 == 0:
-				var tx := top_r.position.x + float(col) * tile
-				var ty := top_r.position.y + float(row) * tile
-				var tw := minf(tile, top_r.end.x - tx)
-				var th := minf(tile, top_r.end.y - ty)
-				canvas.draw_rect(Rect2(tx, ty, tw, th), col_a)
+	if theme_id == MapCatalog.ThemeId.BATHTUB and not slippery:
+		# 木栈道横板缝
+		var py := top_r.position.y + 42.0
+		while py < top_r.end.y:
+			canvas.draw_line(Vector2(top_r.position.x, py), Vector2(top_r.end.x, py), Color("#6b4426", 0.6), 3.0)
+			py += 54.0
+	else:
+		for row in range(rows):
+			for col in range(cols):
+				if (row + col) % 2 == 0:
+					var tx := top_r.position.x + float(col) * tile
+					var ty := top_r.position.y + float(row) * tile
+					canvas.draw_rect(Rect2(tx, ty, minf(tile, top_r.end.x - tx), minf(tile, top_r.end.y - ty)), col_a)
+
+	if theme_id == MapCatalog.ThemeId.BATHTUB and slippery:
+		# 飘动肥皂泡光泽提示“打滑水面”
+		for i in range(6):
+			var px := top_r.position.x + fmod(float(i) * 347.0 + anim_time * 18.0, maxf(top_r.size.x - 40.0, 40.0)) + 20.0
+			var py := top_r.position.y + fmod(float(i) * 193.0, maxf(top_r.size.y - 40.0, 40.0)) + 20.0
+			canvas.draw_circle(Vector2(px, py), 14.0 + float(i % 3) * 6.0, Color(1.0, 1.0, 1.0, 0.34))
+
+	if theme_id == MapCatalog.ThemeId.MAZE and z_val < 1.0:
+		# 宅邸南厅引路暖红地毯中线
+		var cx := top_r.get_center().x
+		canvas.draw_rect(Rect2(cx - 88.0, top_r.position.y, 176.0, top_r.size.y), Color(0.82, 0.24, 0.36, 0.20))
+
 	if z_val > 1.0:
-		canvas.draw_rect(top_r, CLIFF_TRIM, false, 3.0)
+		canvas.draw_rect(top_r, pal["trim"] as Color, false, 3.0)
 	var lbl := str(sd.get("label", ""))
 	if not lbl.is_empty():
-		_centered_text(canvas, font, top_r.get_center() + Vector2(0.0, top_r.size.y * 0.28), lbl, 18, Color("#c7d6ff", 0.36 if z_val > 1.0 else 0.28))
+		var txt_col := Color("#1f2a44", 0.36) if theme_id in [MapCatalog.ThemeId.TOILET, MapCatalog.ThemeId.CLOCK] else Color("#c7d6ff", 0.34 if z_val > 1.0 else 0.28)
+		_centered_text(canvas, font, top_r.get_center() + Vector2(0.0, top_r.size.y * 0.28), lbl, 18, txt_col)
 
 
-static func _draw_pit_surface(canvas: CanvasItem, font: Font, sr: Rect2, anim_time: float) -> void:
-	canvas.draw_rect(sr, PIT_VOID)
-	# 主板暗绿色 PCB 铜箔走线，强化主题与“悬崖深渊”反差！
-	var step := 64.0
-	var x := sr.position.x + 24.0
-	while x < sr.end.x - 16.0:
-		canvas.draw_line(Vector2(x, sr.position.y + 8.0), Vector2(x, sr.end.y - 8.0), PIT_TRACE, 3.0)
-		canvas.draw_circle(Vector2(x, sr.get_center().y), 4.0, Color("#2f6f68", 0.65))
-		x += step
-	# 顶部深渊北壁悬崖阴影
-	canvas.draw_rect(Rect2(sr.position.x, sr.position.y, sr.size.x, 30.0), Color("#171b2e"))
-	# 警示黄黑斜边（提示掉坑扣血、拍鬼瞬杀！）
+static func _draw_pit_surface(canvas: CanvasItem, font: Font, theme_id: int, pal: Dictionary, sr: Rect2, anim_time: float, env_state: Dictionary) -> void:
+	canvas.draw_rect(sr, pal["pit"] as Color)
+	var fx_col := pal["pit_fx"] as Color
+	if theme_id == MapCatalog.ThemeId.TOILET:
+		# 滚滚多层旋转水纹与泡沫（与中央加大 PIT 对齐！）
+		var flush_state := int(env_state.get("flush_state", 0))
+		var spin := anim_time * (9.0 if flush_state == 2 else (4.2 if flush_state == 1 else 2.4))
+		var pc := sr.get_center()
+		var base_r := minf(sr.size.x, sr.size.y) * 0.44
+		for ring in range(3):
+			var rr := maxf(32.0, base_r - float(ring) * 38.0)
+			for i in range(6):
+				var a := spin * (1.2 - float(ring) * 0.25) + TAU * float(i) / 6.0 + float(ring) * 0.4
+				canvas.draw_arc(pc, rr, a, a + 0.85, 10, Color("#dff9ff", 0.85 if flush_state == 2 else 0.48), 7.0 if flush_state == 2 else 4.0)
+	elif theme_id == MapCatalog.ThemeId.KEYBOARD:
+		var x := sr.position.x + 24.0
+		while x < sr.end.x - 16.0:
+			canvas.draw_line(Vector2(x, sr.position.y + 8.0), Vector2(x, sr.end.y - 8.0), fx_col, 3.0)
+			canvas.draw_circle(Vector2(x, sr.get_center().y), 4.0, Color("#2f6f68", 0.65))
+			x += 64.0
+	else:
+		# 通用暗井网格线
+		var x := sr.position.x + 32.0
+		while x < sr.end.x - 12.0:
+			canvas.draw_line(Vector2(x, sr.position.y + 8.0), Vector2(x, sr.end.y - 8.0), fx_col, 3.0)
+			x += 56.0
+
+	canvas.draw_rect(Rect2(sr.position.x, sr.position.y, sr.size.x, 26.0), Color(0, 0, 0, 0.36))
 	var stripe_w := 28.0
 	var sx := sr.position.x
 	while sx < sr.end.x:
@@ -179,15 +386,20 @@ static func _draw_pit_surface(canvas: CanvasItem, font: Font, sr: Rect2, anim_ti
 		canvas.draw_rect(Rect2(sx, sr.position.y, w, 6.0), CAUTION_YELLOW if is_y else INK)
 		sx += stripe_w
 	canvas.draw_rect(sr, INK, false, 4.0)
-	var pulse := 0.35 + absf(sin(anim_time * 3.0)) * 0.22
-	_centered_text(canvas, font, sr.get_center() + Vector2(0, 6.0), "CHASM · PIT KO!", 22, Color("#ff6e88", pulse))
+	var pulse := 0.38 + absf(sin(anim_time * 3.0)) * 0.24
+	var lbl := str(pal["pit_label"])
+	if theme_id == MapCatalog.ThemeId.TOILET and int(env_state.get("flush_state", 0)) == 2 and sr.size.x >= 400.0:
+		lbl = "MEGA FLUSH!!"
+	_centered_text(canvas, font, sr.get_center() + Vector2(0, 6.0), lbl, 22 if sr.size.x >= 320.0 else 14, Color("#ff6e88", pulse))
 
 
-static func _draw_slope_surface(canvas: CanvasItem, sd: Dictionary, sr: Rect2, anim_time: float) -> void:
+static func _draw_slope_surface(canvas: CanvasItem, pal: Dictionary, sd: Dictionary, sr: Rect2, anim_time: float) -> void:
 	var axis := str(sd.get("slope_axis", "y"))
 	var z0 := float(sd.get("z_start", 0.0))
 	var z1 := float(sd.get("z_end", 0.0))
-	canvas.draw_rect(sr, RAMP_BASE)
+	var r_base := pal["ramp_base"] as Color
+	var r_step := pal["ramp_step"] as Color
+	canvas.draw_rect(sr, r_base)
 	canvas.draw_rect(sr, INK, false, 3.0)
 	var steps := 6
 	if axis == "y":
@@ -196,49 +408,208 @@ static func _draw_slope_surface(canvas: CanvasItem, sd: Dictionary, sr: Rect2, a
 			var t := float(i) / float(steps)
 			var elev := lerpf(z0, z1, t)
 			var sy := sr.position.y + float(i) * sh - elev * 0.45
-			canvas.draw_rect(Rect2(sr.position.x + 6.0, sy, sr.size.x - 12.0, sh - 4.0), RAMP_STEP.darkened(t * 0.35))
-		var arrow_y := lerpf(sr.end.y - 24.0, sr.position.y + 24.0, fmod(anim_time * 0.9, 1.0))
+			canvas.draw_rect(Rect2(sr.position.x + 6.0, sy, sr.size.x - 12.0, sh - 4.0), r_step.darkened(t * 0.28))
+		var up := z0 > z1
+		var arrow_y := lerpf(sr.end.y - 24.0, sr.position.y + 24.0, fmod(anim_time * 0.9, 1.0)) if up else lerpf(sr.position.y + 24.0, sr.end.y - 24.0, fmod(anim_time * 0.9, 1.0))
+		var tip := -16.0 if up else 16.0
 		canvas.draw_colored_polygon(PackedVector2Array([
-			Vector2(sr.get_center().x, arrow_y - 16.0),
-			Vector2(sr.get_center().x - 24.0, arrow_y + 10.0),
-			Vector2(sr.get_center().x + 24.0, arrow_y + 10.0),
+			Vector2(sr.get_center().x, arrow_y + tip),
+			Vector2(sr.get_center().x - 24.0, arrow_y - tip * 0.6),
+			Vector2(sr.get_center().x + 24.0, arrow_y - tip * 0.6),
 		]), Color("#4be3ff", 0.85))
 	else:
 		var sw := sr.size.x / float(steps)
 		for i in range(steps):
 			var t := float(i) / float(steps)
-			var c_mod := (1.0 - t) * 0.35 if z1 > z0 else t * 0.35
-			canvas.draw_rect(Rect2(sr.position.x + float(i) * sw + 2.0, sr.position.y + 4.0, sw - 4.0, sr.size.y - 8.0), RAMP_STEP.darkened(c_mod))
+			var c_mod := (1.0 - t) * 0.28 if z1 > z0 else t * 0.28
+			canvas.draw_rect(Rect2(sr.position.x + float(i) * sw + 2.0, sr.position.y + 4.0, sw - 4.0, sr.size.y - 8.0), r_step.darkened(c_mod))
 
 
-static func _draw_special_pad(canvas: CanvasItem, font: Font, pad: Dictionary, anim_time: float) -> void:
+static func _draw_theme_env_zones(canvas: CanvasItem, font: Font, layout: Dictionary, surfaces: Array, anim_time: float, env_state: Dictionary, under_slopes_only: bool) -> void:
+	var zones: Array = layout.get("env_zones", [])
+	for ez in zones:
+		var d: Dictionary = ez
+		var kind := str(d.get("kind", ""))
+		if under_slopes_only:
+			if kind != "conveyor":
+				continue
+		elif kind == "conveyor":
+			continue
+		if kind == "conveyor":
+			var br: Rect2 = d["rect"]
+			var f: Vector2 = d.get("force", Vector2(0, -240))
+			canvas.draw_rect(br, INK)
+			canvas.draw_rect(br.grow(-5.0), Color("#1e4454"))
+			var dir_up := f.y <= 0.0
+			var step := fmod(anim_time * 90.0, 44.0)
+			var y := (br.end.y - 24.0 - step) if dir_up else (br.position.y + 24.0 + step)
+			while (y > br.position.y + 16.0) if dir_up else (y < br.end.y - 16.0):
+				var tip := -14.0 if dir_up else 14.0
+				canvas.draw_colored_polygon(PackedVector2Array([
+					Vector2(br.get_center().x, y + tip),
+					Vector2(br.get_center().x - 32.0, y - tip * 0.5),
+					Vector2(br.get_center().x + 32.0, y - tip * 0.5),
+				]), Color("#4ef29b", 0.72))
+				y += -44.0 if dir_up else 44.0
+		elif kind == "vortex":
+			var vc: Vector2 = d["center"]
+			var pull_r := float(d.get("pull_r", 760.0))
+			var flush_state := int(env_state.get("flush_state", 0))
+			canvas.draw_arc(vc, pull_r * 0.72, 0.0, TAU, 48, Color("#73d2ff", 0.42 if flush_state == 2 else 0.18), 5.0)
+			canvas.draw_arc(vc, pull_r, 0.0, TAU, 56, Color("#55d6ff", 0.25 if flush_state == 2 else 0.10), 4.0)
+			# 手动冲水大按钮
+			var bp: Vector2 = d["btn_pos"]
+			var bp_z := _sample_z_quick(surfaces, bp)
+			var bv := bp - Vector2(0.0, bp_z)
+			var br_r := float(d.get("btn_r", 64.0))
+			var btn_cd := float(env_state.get("flush_btn_cd", 0.0))
+			var ready := btn_cd <= 0.0
+			canvas.draw_circle(bv + Vector2(0, 6), br_r, Color(0, 0, 0, 0.35))
+			canvas.draw_circle(bv, br_r + 6.0, INK)
+			canvas.draw_circle(bv, br_r, Color("#49e6ff") if ready else Color("#5e6c80"))
+			if not ready:
+				var pct := 1.0 - clampf(btn_cd / MapCatalog.TOILET_BTN_COOLDOWN, 0.0, 1.0)
+				canvas.draw_arc(bv, br_r - 8.0, -PI * 0.5, -PI * 0.5 + TAU * pct, 24, CAUTION_YELLOW, 7.0)
+			_centered_text(canvas, font, bv + Vector2(0, 6), "FLUSH!" if ready else ("%.1fs" % btn_cd), 18, INK)
+		elif kind == "steam_lane":
+			var steam_state := int(env_state.get("steam_state", 0))
+			var lr: Rect2 = d["rect"]
+			var dir: Vector2 = d.get("dir", Vector2.RIGHT)
+			# 左右两侧常驻金属蒸汽喷口提示，闲置时也能预判喷泉轨道
+			var nozzle_x := lr.position.x if dir.x >= 0.0 else (lr.end.x - 16.0)
+			canvas.draw_rect(Rect2(nozzle_x, lr.position.y + 8.0, 16.0, lr.size.y - 16.0), INK)
+			canvas.draw_rect(Rect2(nozzle_x + 3.0, lr.position.y + 12.0, 10.0, lr.size.y - 24.0), Color("#c6d6e6"))
+			if steam_state <= 0:
+				canvas.draw_rect(lr, Color(1.0, 1.0, 1.0, 0.14), false, 2.0)
+				continue
+			if steam_state == 1:
+				canvas.draw_rect(lr, Color(1.0, 0.94, 0.55, 0.18 + absf(sin(anim_time * 16.0)) * 0.14))
+				canvas.draw_rect(lr, Color(1.0, 0.85, 0.35, 0.78), false, 3.0)
+				_centered_text(canvas, font, lr.get_center() + Vector2(0, 8), "STEAM!", 22, Color("#fff0a8"))
+			else:
+				canvas.draw_rect(lr, Color(0.95, 0.99, 1.0, 0.44))
+				for k in range(8):
+					var off := fmod(anim_time * 520.0 + float(k) * 180.0, maxf(lr.size.x - 40.0, 40.0))
+					var sx := (lr.position.x + off) if dir.x >= 0.0 else (lr.end.x - off)
+					canvas.draw_circle(Vector2(sx, lr.get_center().y + sin(anim_time * 8.0 + float(k)) * 18.0), 30.0, Color(1.0, 1.0, 1.0, 0.55))
+		elif kind == "duck":
+			var dp: Vector2 = d["pos"]
+			var sc := float(d.get("scale", 1.0))
+			var sq_amt := float(env_state.get("duck_squash", 0.0)) if sc >= 0.9 else 0.0
+			if bool(d.get("orbit", false)):
+				var ph := float(env_state.get("duck_phase", anim_time * 0.85))
+				dp += Vector2(sin(ph + dp.x * 0.01) * 48.0, cos(ph * 1.2 + dp.y * 0.01) * 32.0)
+			_draw_rubber_duck(canvas, dp, sc, sq_amt)
+		elif kind == "clock_core":
+			var cc: Vector2 = d["center"]
+			var core_r := float(d.get("radius", 220.0))
+			var h_len := float(d.get("hour_len", 420.0))
+			var m_len := float(d.get("min_len", 640.0))
+			var h_ang := float(env_state.get("clock_hour_angle", -PI * 0.5))
+			var m_ang := float(env_state.get("clock_min_angle", 0.0))
+			var chime_t := float(env_state.get("chime_ring_timer", 0.0))
+			canvas.draw_arc(cc, 520.0, 0.0, TAU, 56, Color("#998462", 0.28), 4.0)
+			_draw_gear(canvas, cc, core_r * 0.72, 16, anim_time * 0.55, Color("#c99738"), Color("#87601c"))
+			_centered_text(canvas, font, cc + Vector2(0, 62), "MAINSPRING", 15, Color("#fff2b3", 0.72))
+			if chime_t > 0.0:
+				var prog := 1.0 - chime_t / 0.75
+				canvas.draw_arc(cc, lerpf(90.0, 860.0, prog), 0.0, TAU, 56, Color(1.0, 0.85, 0.3, 1.0 - prog), 18.0 * (1.0 - prog) + 4.0)
+			var h_end := cc + Vector2.from_angle(h_ang) * h_len
+			var m_end := cc + Vector2.from_angle(m_ang) * m_len
+			canvas.draw_line(cc, h_end, INK, 22.0)
+			canvas.draw_line(cc, h_end, Color("#d48a28"), 12.0)
+			canvas.draw_line(cc, m_end, INK, 14.0)
+			canvas.draw_line(cc, m_end, Color("#d93848"), 7.0)
+			canvas.draw_circle(cc, 24.0, INK)
+			canvas.draw_circle(cc, 15.0, CAUTION_YELLOW)
+
+
+static func _draw_rubber_duck(canvas: CanvasItem, pos: Vector2, sc: float, sq_amt: float) -> void:
+	canvas.draw_set_transform(pos + Vector2(0.0, 20.0 * sc), 0.0, Vector2(1.0, 0.62))
+	canvas.draw_circle(Vector2.ZERO, 102.0 * sc, Color(0.05, 0.22, 0.30, 0.34))
+	var sq := 1.0 + sq_amt * 0.24
+	canvas.draw_set_transform(pos, 0.0, Vector2(sq * sc, (2.0 - sq) * sc))
+	canvas.draw_circle(Vector2(0, -10), 90.0, INK)
+	canvas.draw_circle(Vector2(0, -10), 82.0, Color("#ffdf38"))
+	canvas.draw_circle(Vector2(26, -54), 50.0, INK)
+	canvas.draw_circle(Vector2(26, -54), 41.0, Color("#ffe85c"))
+	canvas.draw_rect(Rect2(56, -58, 40, 22), INK)
+	canvas.draw_rect(Rect2(61, -53, 30, 12), Color("#ff6f28"))
+	canvas.draw_circle(Vector2(36, -65), 8.0, INK)
+	canvas.draw_circle(Vector2(38, -67), 3.0, Color.WHITE)
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+static func _draw_gear(canvas: CanvasItem, center: Vector2, rad: float, teeth: int, angle: float, fill: Color, hole: Color) -> void:
+	for i in range(teeth):
+		var a := angle + TAU * float(i) / float(teeth)
+		var p := center + Vector2.from_angle(a) * (rad + 4.0)
+		canvas.draw_set_transform(p, a, Vector2.ONE)
+		canvas.draw_rect(Rect2(-11, -10, 24, 20), INK)
+		canvas.draw_rect(Rect2(-8, -7, 18, 14), fill)
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	canvas.draw_circle(center, rad + 4.0, INK)
+	canvas.draw_circle(center, rad - 2.0, fill)
+	canvas.draw_circle(center, rad * 0.42, INK)
+	canvas.draw_circle(center, rad * 0.34, hole)
+
+
+static func _draw_special_pad(canvas: CanvasItem, font: Font, pad: Dictionary, surfaces: Array, anim_time: float) -> void:
 	var pr: Rect2 = pad["rect"]
+	var pz := _sample_z_quick(surfaces, pr.get_center())
+	var base_r := Rect2(pr.position.x, pr.position.y - pz, pr.size.x, pr.size.y)
 	var lift := sin(anim_time * 5.0) * 4.0
-	canvas.draw_rect(pr.grow(6.0), INK)
-	canvas.draw_rect(Rect2(pr.position.x, pr.position.y + 10.0, pr.size.x, pr.size.y), SPACE_SIDE)
-	canvas.draw_rect(Rect2(pr.position.x, pr.position.y - lift, pr.size.x, pr.size.y), SPACE_TOP)
-	canvas.draw_rect(Rect2(pr.position.x + 14.0, pr.position.y + 8.0 - lift, pr.size.x - 28.0, pr.size.y - 28.0), SPACE_HI)
-	canvas.draw_rect(Rect2(pr.position.x, pr.position.y - lift, pr.size.x, pr.size.y), INK, false, 4.0)
-	_centered_text(canvas, font, pr.get_center() + Vector2(0, 8.0 - lift), "S P A C E  [LEAP CHASM]", 26, INK)
+	var lbl := str(pad.get("label", "JUMP!"))
+	if str(pad.get("style", "")) == "spacebar":
+		lbl = "S P A C E  [LEAP CHASM]"
+	canvas.draw_rect(base_r.grow(6.0), INK)
+	canvas.draw_rect(Rect2(base_r.position.x, base_r.position.y + 10.0, base_r.size.x, base_r.size.y), SPACE_SIDE)
+	canvas.draw_rect(Rect2(base_r.position.x, base_r.position.y - lift, base_r.size.x, base_r.size.y), SPACE_TOP)
+	canvas.draw_rect(Rect2(base_r.position.x + 14.0, base_r.position.y + 8.0 - lift, base_r.size.x - 28.0, base_r.size.y - 24.0), SPACE_HI)
+	canvas.draw_rect(Rect2(base_r.position.x, base_r.position.y - lift, base_r.size.x, base_r.size.y), INK, false, 4.0)
+	_centered_text(canvas, font, base_r.get_center() + Vector2(0, 8.0 - lift), lbl, 24 if base_r.size.x >= 400.0 else 18, INK)
 
 
-static func _draw_wall(canvas: CanvasItem, wd: Dictionary) -> void:
+static func _draw_wall(canvas: CanvasItem, theme_id: int, pal: Dictionary, wd: Dictionary, anim_time: float) -> void:
 	var wr: Rect2 = wd["rect"]
 	var base_z := float(wd.get("base_z", 0.0))
 	var is_high := int(wd.get("kind", MapSchema.WallKind.LOW_WALL)) == MapSchema.WallKind.HIGH_WALL
+	var style := str(wd.get("style", ""))
 	var h := 58.0 if is_high else 18.0
 	var base_r := Rect2(wr.position.x, wr.position.y - base_z, wr.size.x, wr.size.y)
 	var top_r := Rect2(base_r.position.x, base_r.position.y - h, base_r.size.x, base_r.size.y)
 
+	if style == "clock_gear" and absf(wr.size.x - wr.size.y) <= 32.0:
+		var spin := anim_time * (1.2 if int(wr.position.x) % 2 == 0 else -1.2)
+		_draw_gear(canvas, base_r.get_center() - Vector2(0, h * 0.45), minf(wr.size.x, wr.size.y) * 0.48, 8, spin, Color("#e8b43c"), Color("#523a12"))
+		return
+
+	var top_col := get_wall_meld_color(wd, Vector2.UP, theme_id)
+	var side_col := get_wall_meld_color(wd, Vector2.DOWN, theme_id)
+	if not is_high:
+		side_col = (pal["lw_side"]) as Color
+		if style == "bath_wood":
+			side_col = Color("#8f5a30")
+		elif style == "clock_brass":
+			side_col = Color("#996e1c")
+
 	canvas.draw_rect(Rect2(base_r.position + Vector2(6, 10), base_r.size), Color(0, 0, 0, 0.36))
-	canvas.draw_rect(base_r, HIGH_WALL_SIDE if is_high else LOW_WALL_SIDE)
-	canvas.draw_rect(Rect2(base_r.position.x, top_r.end.y, base_r.size.x, h), HIGH_WALL_SIDE if is_high else LOW_WALL_SIDE)
-	canvas.draw_rect(top_r, HIGH_WALL_TOP if is_high else LOW_WALL_TOP)
+	canvas.draw_rect(base_r, side_col)
+	canvas.draw_rect(Rect2(base_r.position.x, top_r.end.y, base_r.size.x, h), side_col)
+	canvas.draw_rect(top_r, top_col)
 	canvas.draw_rect(top_r, INK, false, 3.0)
-	if is_high:
-		canvas.draw_rect(Rect2(top_r.position.x + 8.0, top_r.position.y + 8.0, top_r.size.x - 16.0, 6.0), Color("#6f7eb0"))
-	else:
-		# 矮障顶部十字机械轴帽（一眼识别“可起跳翻越！”）
+
+	if style == "toilet_roll":
+		# 卫生纸卷芯纹路
+		canvas.draw_rect(Rect2(top_r.position.x + 12.0, top_r.position.y + 10.0, maxf(top_r.size.x - 24.0, 8.0), maxf(top_r.size.y - 20.0, 8.0)), Color("#e1e8f5"))
+		canvas.draw_circle(Vector2(top_r.position.x + 16.0, top_r.get_center().y), minf(14.0, top_r.size.y * 0.32), Color("#8a6845"))
+	elif style == "manor_stone":
+		canvas.draw_line(Vector2(top_r.position.x + 6.0, top_r.position.y + 6.0), Vector2(top_r.end.x - 6.0, top_r.position.y + 6.0), Color("#9fb2ed"), 3.0)
+	elif style == "bath_soap":
+		canvas.draw_rect(Rect2(top_r.position.x + 10.0, top_r.position.y + 8.0, maxf(top_r.size.x - 20.0, 8.0), 8.0), Color("#ffd6e4"))
+	elif is_high:
+		canvas.draw_rect(Rect2(top_r.position.x + 8.0, top_r.position.y + 8.0, maxf(top_r.size.x - 16.0, 4.0), 6.0), top_col.lightened(0.28))
+	elif theme_id == MapCatalog.ThemeId.KEYBOARD:
 		var sc := top_r.get_center()
 		canvas.draw_rect(Rect2(sc.x - 14.0, sc.y - 4.0, 28.0, 8.0), Color("#4be3ff"))
 		canvas.draw_rect(Rect2(sc.x - 4.0, sc.y - 12.0, 8.0, 24.0), Color("#4be3ff"))
@@ -247,7 +618,6 @@ static func _draw_wall(canvas: CanvasItem, wd: Dictionary) -> void:
 static func _draw_gate(canvas: CanvasItem, font: Font, gd: Dictionary, is_open: bool, timer_left: float) -> void:
 	var gr: Rect2 = gd["rect"]
 	var top_r := Rect2(gr.position.x, gr.position.y - MapSchema.ELEV_HIGH, gr.size.x, gr.size.y)
-	# 门柱
 	canvas.draw_rect(Rect2(top_r.position.x - 14.0, top_r.position.y - 26.0, 20.0, top_r.size.y + 26.0), INK)
 	canvas.draw_rect(Rect2(top_r.end.x - 6.0, top_r.position.y - 26.0, 20.0, top_r.size.y + 26.0), INK)
 	if is_open:
@@ -257,7 +627,7 @@ static func _draw_gate(canvas: CanvasItem, font: Font, gd: Dictionary, is_open: 
 		return
 	var gate_body := Rect2(top_r.position.x, top_r.position.y - 36.0, top_r.size.x, top_r.size.y + 36.0)
 	canvas.draw_rect(gate_body, INK)
-	canvas.draw_rect(gate_body.grow(-4.0), Color("#2b3047"))
+	canvas.draw_rect(gate_body.grow(-4.0), GATE_BODY)
 	var bx := gate_body.position.x + 22.0
 	while bx < gate_body.end.x - 18.0:
 		canvas.draw_rect(Rect2(bx, gate_body.position.y + 6.0, 12.0, gate_body.size.y - 12.0), Color("#596285"))
@@ -269,22 +639,30 @@ static func _draw_gate(canvas: CanvasItem, font: Font, gd: Dictionary, is_open: 
 static func _draw_props(
 	canvas: CanvasItem,
 	font: Font,
+	theme_id: int,
 	layout: Dictionary,
 	anim_time: float,
 	springs: Array[Dictionary],
 	spikes: Array[Dictionary],
 	lock_pads: Array[Dictionary],
-	pickups: Array[Dictionary]
+	pickups: Array[Dictionary],
+	env_state: Dictionary
 ) -> void:
 	var surfaces: Array = layout.get("surfaces", [])
+	var spk_active := bool(env_state.get("spike_active", true))
+	var spk_warn := bool(env_state.get("spike_warn", false))
 	for spk in spikes:
 		var raw_p: Vector2 = spk["pos"]
 		var p := raw_p - Vector2(0.0, _sample_z_quick(surfaces, raw_p))
 		var rad: float = float(spk["radius"])
 		canvas.draw_circle(p, rad * 0.96, Color(0.08, 0.04, 0.08, 0.56))
+		if spk_warn:
+			canvas.draw_circle(p, rad * (0.85 + absf(sin(anim_time * 22.0)) * 0.25), Color(1.0, 0.72, 0.2, 0.52))
 		for i in range(4):
 			var off := Vector2(cos(float(i) * PI * 0.5 + 0.78), sin(float(i) * PI * 0.5 + 0.78)) * (rad * 0.45)
-			canvas.draw_colored_polygon(PackedVector2Array([p + off + Vector2(0, -18), p + off + Vector2(7, 4), p + off + Vector2(-7, 4)]), GameConfig.COLOR_SPIKE)
+			var h := -18.0 if spk_active else (-6.0 if spk_warn else -2.0)
+			var sc := GameConfig.COLOR_SPIKE if spk_active else (Color("#ffbf40") if spk_warn else Color("#5e6480"))
+			canvas.draw_colored_polygon(PackedVector2Array([p + off + Vector2(0, h), p + off + Vector2(7, 4), p + off + Vector2(-7, 4)]), sc)
 
 	for sp in springs:
 		var raw_p: Vector2 = sp["pos"]
@@ -292,9 +670,14 @@ static func _draw_props(
 		var rad: float = float(sp["radius"])
 		var lift := float(sp["bounce"]) * 14.0
 		canvas.draw_circle(p + Vector2(0, 6), rad, Color(0.04, 0.03, 0.08, 0.42))
-		canvas.draw_circle(p - Vector2(0, lift), rad * 0.90, INK)
-		canvas.draw_circle(p - Vector2(0, lift + 4.0), rad * 0.78, GameConfig.COLOR_SPRING)
-		_centered_text(canvas, font, p - Vector2(0, lift - 3), "↑", 24, INK)
+		if theme_id == MapCatalog.ThemeId.TOILET:
+			canvas.draw_circle(p - Vector2(0, lift), rad * 0.90, INK)
+			canvas.draw_circle(p - Vector2(0, lift + 4.0), rad * 0.78, Color("#e84a5f"))
+			canvas.draw_circle(p - Vector2(0, lift + 6.0), rad * 0.25, Color("#d49e5d"))
+		else:
+			canvas.draw_circle(p - Vector2(0, lift), rad * 0.90, INK)
+			canvas.draw_circle(p - Vector2(0, lift + 4.0), rad * 0.78, GameConfig.COLOR_SPRING)
+			_centered_text(canvas, font, p - Vector2(0, lift - 3), "↑", 24, INK)
 
 	for pad in lock_pads:
 		var raw_p: Vector2 = pad["pos"]
@@ -317,21 +700,25 @@ static func _draw_props(
 		var is_w: bool = str(pk.get("kind", "item")) == "weapon"
 		var col := GameConfig.get_weapon_color(int(pk["weapon"])) if is_w else GameConfig.get_item_color(int(pk["item"]))
 		var tag := str(MapCatalog.WEAPON_TAGS.get(int(pk["weapon"]), "?")) if is_w else GameConfig.get_item_name(int(pk["item"])).left(1)
-		canvas.draw_circle(p + Vector2(0, 10), 16.0, Color(0.03, 0.02, 0.06, 0.40))
-		canvas.draw_circle(p + Vector2(0, -12 + bob), 24.0, Color(col.r, col.g, col.b, 0.28))
-		canvas.draw_rect(Rect2(p.x - 15, p.y - 27 + bob, 30, 30), INK)
-		canvas.draw_rect(Rect2(p.x - 12, p.y - 24 + bob, 24, 24), col)
-		_centered_text(canvas, font, p + Vector2(0, -5 + bob), tag, 17, INK)
+		canvas.draw_circle(p + Vector2(0, 10), 18.0, Color(0.03, 0.02, 0.06, 0.40))
+		canvas.draw_circle(p + Vector2(0, -12 + bob), 26.0, Color(col.r, col.g, col.b, 0.28))
+		var box_hw := 21.0 if tag.length() >= 3 else 15.0
+		canvas.draw_rect(Rect2(p.x - box_hw, p.y - 27 + bob, box_hw * 2.0, 30.0), INK)
+		canvas.draw_rect(Rect2(p.x - (box_hw - 3.0), p.y - 24 + bob, (box_hw - 3.0) * 2.0, 24.0), col)
+		_centered_text(canvas, font, p + Vector2(0, -6 + bob), tag, 14 if tag.length() >= 3 else 17, INK)
 
 
 static func _draw_doors(
 	canvas: CanvasItem,
 	font: Font,
+	pal: Dictionary,
 	doors: Array[Dictionary],
 	doors_unlocked: bool,
 	door_open_anim: float,
 	anim_time: float
 ) -> void:
+	var pillar_col := pal["door_pillar"] as Color
+	var trim_col := pal["door_trim"] as Color
 	for gate in doors:
 		var raw_p: Vector2 = gate["pos"]
 		var z_val := float(gate.get("z", MapSchema.ELEV_HIGH))
@@ -355,9 +742,9 @@ static func _draw_doors(
 
 		canvas.draw_rect(Rect2(frame.position + Vector2(6, 10), frame.size), Color(0, 0, 0, 0.42))
 		canvas.draw_rect(frame.grow(4.0), INK)
-		canvas.draw_rect(frame, Color("#5f6b94"))
-		canvas.draw_rect(Rect2(frame.position.x, frame.position.y, 18.0, frame.size.y), Color("#9fb0e0").darkened(0.18))
-		canvas.draw_rect(Rect2(frame.end.x - 18.0, frame.position.y, 18.0, frame.size.y), Color("#9fb0e0").darkened(0.32))
+		canvas.draw_rect(frame, pillar_col)
+		canvas.draw_rect(Rect2(frame.position.x, frame.position.y, 18.0, frame.size.y), trim_col.darkened(0.18))
+		canvas.draw_rect(Rect2(frame.end.x - 18.0, frame.position.y, 18.0, frame.size.y), trim_col.darkened(0.32))
 		canvas.draw_rect(Rect2(frame.position.x - 6.0, frame.position.y - 16.0, frame.size.x + 12.0, 26.0), INK)
 		canvas.draw_rect(Rect2(frame.position.x - 2.0, frame.position.y - 12.0, frame.size.x + 4.0, 18.0), col if doors_unlocked else Color("#4a5170"))
 		_centered_text(canvas, font, Vector2(pos.x, frame.position.y + 1.0), str(meta["label"]), 13, INK if doors_unlocked else Color("#e6ecff"))
