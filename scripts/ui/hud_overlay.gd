@@ -165,6 +165,13 @@ func update_hud(delta: float) -> void:
 func _render_overlay(c: Control, font: Font) -> void:
 	var vp := GameConfig.VIEWPORT_SIZE
 
+	# 0. 轻度复古影院暗角（衬托像素精灵质感，零开销 Web 友好）
+	var vig := Color(0.03, 0.02, 0.06, 0.24)
+	c.draw_rect(Rect2(0, 0, vp.x, 40), vig)
+	c.draw_rect(Rect2(0, vp.y - 46, vp.x, 46), vig)
+	c.draw_rect(Rect2(0, 40, 42, vp.y - 86), vig)
+	c.draw_rect(Rect2(vp.x - 42, 40, 42, vp.y - 86), vig)
+
 	# 1. 女鬼逼近危险边缘脉冲红晕
 	if mode == ScreenMode.PLAYING and danger_ratio > 0.01 and not tank_active:
 		var pulse := 0.72 + absf(sin(Time.get_ticks_msec() * 0.012)) * 0.28

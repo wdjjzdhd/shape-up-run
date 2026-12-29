@@ -101,6 +101,8 @@ var _mud_slow_active: bool = false
 
 var _squash: Vector2 = Vector2.ONE
 var _anim_time: float = 0.0
+var _recoil_kick: float = 0.0
+var _face_left: bool = false
 var _trail: Array[Dictionary] = []
 var _trail_timer: float = 0.0
 var _controls_enabled: bool = false
@@ -480,6 +482,7 @@ func trigger_weapon_fire() -> bool:
 			weapon_cooldown_maxes[current_weapon] = max_cd
 			weapon_cooldowns[current_weapon] = max_cd
 			apply_recoil(-aim_dir, GameConfig.BARRETT_RECOIL + float(lvl - 1) * 45.0)
+			_recoil_kick = 11.0
 			_squash = Vector2(1.30, 0.72)
 			sound_requested.emit("sniper")
 			barrett_fired.emit(global_position + Vector2(0, -14.0), aim_dir, dmg, GameConfig.BARRETT_RANGE, lvl)
@@ -570,12 +573,15 @@ func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2) -> v
 		tank_ended.emit(global_position, maxi(1, get_weapon_level(GameConfig.WeaponType.GOLDEN_TANK)))
 	_pan_visual_timer = maxf(0.0, _pan_visual_timer - delta)
 	_squash = _squash.lerp(Vector2.ONE, minf(delta * 12.0, 1.0))
+	_recoil_kick = maxf(0.0, _recoil_kick - delta * 46.0)
 
 	if _controls_enabled:
 		var mouse_world := get_global_mouse_position()
 		var to_mouse := mouse_world - global_position
 		if to_mouse.length_squared() > 9.0:
 			aim_dir = to_mouse.normalized()
+		if absf(aim_dir.x) > 0.12:
+			_face_left = aim_dir.x < 0.0
 		_handle_input()
 
 	var input_dir := _read_move_input() if _controls_enabled else Vector2.ZERO
@@ -788,86 +794,66 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO, base_r * 1.12, Color(0.03, 0.03, 0.08, shadow_alpha))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	# 角色反转形态：黄金战车（保留爽点，脚下增加剩余持续进度条）
+	# 角色反转形态：像素黄金驱魔战车（保留爽点 + 脚下剩余时间条）
 	if is_tank_active():
 		var blink_end := tank_timer < 0.85 and int(_anim_time * 16.0) % 2 == 0
 		draw_set_transform(Vector2(0.0, -z_height), 0.0, _squash)
-		var ring_r := 36.0 + sin(_anim_time * 18.0) * 3.0
+		var ring_r := 40.0 + sin(_anim_time * 18.0) * 3.0
 		var tank_col := Color("#fff59d") if blink_end else GameConfig.COLOR_TANK
-		draw_arc(Vector2(0, -12), ring_r, 0.0, TAU, 24, Color(tank_col.r, tank_col.g, tank_col.b, 0.65), 3.0)
-		var chassis := Rect2(-24, -30, 48, 38)
-		draw_rect(chassis, tank_col)
-		draw_rect(Rect2(-24, -36, 48, 11), Color("#fff59d"))
-		draw_rect(chassis, Color("#ff8f00"), false, 3.0)
-		var spike_base := Vector2(0, -12)
-		for i in range(6):
-			var ang := _anim_time * 7.5 + TAU * float(i) / 6.0
-			var p1 := spike_base + Vector2(cos(ang) * 28.0, sin(ang) * 22.0)
-			var p2 := spike_base + Vector2(cos(ang) * 40.0, sin(ang) * 32.0)
-			draw_line(p1, p2, Color("#fff59d"), 3.5)
-		draw_rect(Rect2(-12, -25, 24, 9), Color("#15192e"))
-		draw_circle(Vector2(-5, -20.5), 2.6, tank_col)
-		draw_circle(Vector2(5, -20.5), 2.6, tank_col)
-		# 脚下战车剩余时间条
+		draw_arc(Vector2(0, -18), ring_r, 0.0, TAU, 24, Color(tank_col.r, tank_col.g, tank_col.b, 0.60), 3.0)
+		var tint := Color(1.15, 1.15, 0.95) if blink_end else Color.WHITE
+		if not SpriteAtlas.draw_sheet_frame(self, "res://assets/sprites/hero_tank.png", 0, 1, Vector2(0, 12), 1.48, _face_left, tint):
+			draw_rect(Rect2(-24, -30, 48, 38), tank_col)
 		var pct := clampf(tank_timer / maxf(_tank_duration_max, 0.1), 0.0, 1.0)
-		draw_rect(Rect2(-26, 16, 52, 6), Color("#1a1304"))
-		draw_rect(Rect2(-26, 16, 52 * pct, 6), tank_col)
+		draw_rect(Rect2(-28, 17, 56, 6), Color("#100e1c"))
+		draw_rect(Rect2(-27, 18, 54 * pct, 4), tank_col)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		return
 
 	var blink := _invuln_timer > 0.0 and int(_anim_time * 18.0) % 2 == 0
 	if blink:
 		return
-	var body_color := GameConfig.COLOR_PLAYER_HURT if _invuln_timer > 0.85 else GameConfig.COLOR_PLAYER
+	var hurt_tint := Color(1.0, 0.52, 0.58) if _invuln_timer > 0.85 else Color.WHITE
 	draw_set_transform(Vector2(0.0, -z_height), 0.0, _squash)
 
-	# 弹簧挂件
+	# 弹簧挂件（起跳/持有弹簧鞋时脚底呈现金色压缩弹簧）
 	if get_item_level(GameConfig.ItemType.SPRING_BOOTS) > 0:
-		var coil_w := 14.0
-		var coil_y := 6.0 if z_height > 4.0 else 4.0
+		var coil_w := 13.0
+		var coil_y := 8.0 if z_height > 4.0 else 6.0
 		draw_line(Vector2(-coil_w, coil_y), Vector2(coil_w, coil_y + 3.0), GameConfig.COLOR_SPRING, 3.0)
 		draw_line(Vector2(coil_w, coil_y + 3.0), Vector2(-coil_w, coil_y + 6.0), GameConfig.COLOR_SPRING, 3.0)
 
-	# 喷气挂件
-	if get_item_level(GameConfig.ItemType.JETPACK) > 0:
-		draw_colored_polygon(PackedVector2Array([Vector2(-18, -14), Vector2(-11, -14), Vector2(-14, 3)]), GameConfig.COLOR_JETPACK)
-		draw_colored_polygon(PackedVector2Array([Vector2(11, -14), Vector2(18, -14), Vector2(14, 3)]), GameConfig.COLOR_JETPACK)
-		if _jetpack_timer > 0.0:
-			var flame_h := 14.0 + sin(_anim_time * 55.0) * 5.0
-			draw_colored_polygon(PackedVector2Array([Vector2(-17, 3), Vector2(-12, 3), Vector2(-14.5, 3 + flame_h)]), GameConfig.COLOR_SPRING)
-			draw_colored_polygon(PackedVector2Array([Vector2(12, 3), Vector2(17, 3), Vector2(14.5, 3 + flame_h)]), GameConfig.COLOR_SPRING)
+	# 喷气推进火焰（持有喷气背包）
+	if get_item_level(GameConfig.ItemType.JETPACK) > 0 and _jetpack_timer > 0.0:
+		var flame_h := 16.0 + sin(_anim_time * 55.0) * 6.0
+		draw_colored_polygon(PackedVector2Array([Vector2(-15, 2), Vector2(-8, 2), Vector2(-11.5, 2 + flame_h)]), GameConfig.COLOR_SPRING)
+		draw_colored_polygon(PackedVector2Array([Vector2(8, 2), Vector2(15, 2), Vector2(11.5, 2 + flame_h)]), GameConfig.COLOR_JETPACK)
 
-	# 躯干
-	var torso := Rect2(-13.0, -24.0, 26.0, 26.0)
-	draw_rect(torso, body_color)
-	draw_rect(Rect2(-13.0, -27.0, 26.0, 10.0), body_color.lightened(0.08))
-	draw_rect(torso, GameConfig.COLOR_PLAYER_ACCENT, false, 2.2)
+	# 像素主角 4 帧动画（静止呼吸 0/1，奔跑跨步 2/3）
+	var is_moving := velocity_xy.length() > 35.0
+	var hero_frame := (2 + (int(_anim_time * 10.0) % 2)) if is_moving else (int(_anim_time * 3.0) % 2)
+	if not SpriteAtlas.draw_sheet_frame(self, "res://assets/sprites/hero_sheet.png", hero_frame, 4, Vector2(0, 12), 1.42, _face_left, hurt_tint):
+		draw_rect(Rect2(-13.0, -24.0, 26.0, 26.0), GameConfig.COLOR_PLAYER)
 
-	# 面罩
-	var eye_offset := facing * 5.0
-	var visor := Rect2(-9.0 + eye_offset.x * 0.55, -20.0 + eye_offset.y * 0.35, 18.0, 7.0)
-	draw_rect(visor, Color("#15192e"))
-	draw_circle(visor.position + Vector2(5.0, 3.5), 2.1, GameConfig.COLOR_PLAYER_ACCENT)
-	draw_circle(visor.position + Vector2(13.0, 3.5), 2.1, GameConfig.COLOR_PLAYER_ACCENT)
-
-	# 手持反击武器剪影
+	# 像素手持反击武器（巴雷特带后坐力回弹 / 平底锅带甩拍弧度）
+	var hand_pos := Vector2(0.0, -18.0)
 	if current_weapon == GameConfig.WeaponType.BARRETT:
-		var gun_end := aim_dir * 34.0
-		draw_line(Vector2(0, -14), Vector2(0, -14) + gun_end, Color("#242838"), 7.0)
-		draw_line(Vector2(0, -14) + aim_dir * 26.0, Vector2(0, -14) + gun_end + aim_dir * 4.0, GameConfig.COLOR_BARRETT, 4.5)
+		var gun_pos := hand_pos + aim_dir * (20.0 - _recoil_kick)
+		if not SpriteAtlas.draw_centered_sprite(self, "res://assets/sprites/weapon_barrett.png", gun_pos, 1.05, aim_dir.angle(), aim_dir.x < 0.0):
+			draw_line(hand_pos, hand_pos + aim_dir * 34.0, Color("#242838"), 7.0)
 	elif current_weapon == GameConfig.WeaponType.PAN:
-		var pan_angle := aim_dir.angle() + (0.9 if _pan_visual_timer > 0.0 else 0.0)
+		var swing_add := 1.05 if _pan_visual_timer > 0.0 else 0.0
+		var pan_angle := aim_dir.angle() + (swing_add if not _face_left else -swing_add)
 		var pan_dir := Vector2.from_angle(pan_angle)
-		draw_line(Vector2(0, -12), Vector2(0, -12) + pan_dir * 18.0, Color("#4a3728"), 4.5)
-		draw_circle(Vector2(0, -12) + pan_dir * 24.0, 9.5, Color("#2d3242"))
-		draw_arc(Vector2(0, -12) + pan_dir * 24.0, 9.5, 0.0, TAU, 14, GameConfig.COLOR_PAN, 2.2)
+		if not SpriteAtlas.draw_centered_sprite(self, "res://assets/sprites/weapon_pan.png", hand_pos + pan_dir * 20.0, 1.25, pan_angle, pan_dir.x < 0.0):
+			draw_circle(hand_pos + pan_dir * 24.0, 9.5, Color("#2d3242"))
 	elif current_weapon == GameConfig.WeaponType.BEADS:
 		for i in range(3):
-			var bp := Vector2(0, -14) + aim_dir.rotated((float(i) - 1.0) * 0.32) * 20.0
-			draw_circle(bp, 4.2, GameConfig.COLOR_BEADS)
+			var bp := hand_pos + aim_dir.rotated((float(i) - 1.0) * 0.34) * 20.0
+			draw_circle(bp, 4.6, Color("#100e1c"))
+			draw_circle(bp, 3.2, GameConfig.COLOR_BEADS)
 	elif current_weapon == GameConfig.WeaponType.DECOY_BOMB:
-		var dp := Vector2(0, -14) + aim_dir * 18.0
-		draw_rect(Rect2(dp.x - 6, dp.y - 7, 12, 14), GameConfig.COLOR_DECOY)
+		SpriteAtlas.draw_centered_sprite(self, "res://assets/sprites/prop_decoy.png", hand_pos + aim_dir * 18.0, 0.72, 0.0, false)
 
 	# 环绕冰晶
 	var freeze_lvl := get_item_level(GameConfig.ItemType.FREEZE_BOMB)
@@ -875,10 +861,14 @@ func _draw() -> void:
 		var orb_count := mini(freeze_lvl, 3)
 		for i in range(orb_count):
 			var ang := _anim_time * 3.0 + TAU * float(i) / float(orb_count)
-			var orb_p := Vector2(cos(ang) * 24.0, -14.0 + sin(ang) * 9.0)
+			var orb_p := Vector2(cos(ang) * 28.0, -18.0 + sin(ang) * 10.0)
 			draw_colored_polygon(PackedVector2Array([
-				orb_p + Vector2(0, -5), orb_p + Vector2(4, 0),
-				orb_p + Vector2(0, 5), orb_p + Vector2(-4, 0)
+				orb_p + Vector2(0, -6), orb_p + Vector2(5, 0),
+				orb_p + Vector2(0, 6), orb_p + Vector2(-5, 0)
+			]), Color("#100e1c"))
+			draw_colored_polygon(PackedVector2Array([
+				orb_p + Vector2(0, -4), orb_p + Vector2(3.5, 0),
+				orb_p + Vector2(0, 4), orb_p + Vector2(-3.5, 0)
 			]), GameConfig.COLOR_FREEZE)
 
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

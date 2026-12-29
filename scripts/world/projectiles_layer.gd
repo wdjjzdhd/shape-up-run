@@ -234,13 +234,12 @@ func _draw() -> void:
 		# 吸引光圈与爆炸预告圈
 		draw_arc(p, float(d["taunt_r"]), 0.0, TAU, 36, Color(GameConfig.COLOR_DECOY.r, GameConfig.COLOR_DECOY.g, GameConfig.COLOR_DECOY.b, 0.16), 1.6)
 		draw_arc(p, float(d["blast_r"]) * (0.35 + prog * 0.65), 0.0, TAU, 28, Color(warn_col.r, warn_col.g, warn_col.b, 0.45), 2.5)
-		# 阴影与纸人本体
-		draw_circle(p + Vector2(0, 8), 14.0, Color(0.02, 0.02, 0.06, 0.4))
-		draw_rect(Rect2(p.x - 12, p.y - 28 - bob, 24, 28), warn_col)
-		draw_rect(Rect2(p.x - 12, p.y - 28 - bob, 24, 28), Color.WHITE, false, 2.0)
-		draw_circle(p + Vector2(-4, -18 - bob), 2.5, Color("#111322"))
-		draw_circle(p + Vector2(4, -18 - bob), 2.5, Color("#111322"))
+		# 阴影与像素符咒纸人本体
+		draw_circle(p + Vector2(0, 8), 14.0, Color(0.02, 0.02, 0.06, 0.42))
+		var d_tint := Color(1.3, 0.65, 0.72) if (fuse < 0.65 and int(_anim_time * 18.0) % 2 == 0) else Color.WHITE
+		if not SpriteAtlas.draw_sheet_frame(self, "res://assets/sprites/prop_decoy.png", 0, 1, p + Vector2(0, 6 - bob), 1.48, false, d_tint):
+			draw_rect(Rect2(p.x - 12, p.y - 28 - bob, 24, 28), warn_col)
 		if _font != null:
 			var t := "%.1f" % fuse
 			var sz := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
-			draw_string(_font, p + Vector2(-sz.x * 0.5, -36 - bob), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, warn_col)
+			draw_string(_font, p + Vector2(-sz.x * 0.5, -42 - bob), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, warn_col)

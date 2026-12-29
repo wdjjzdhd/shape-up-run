@@ -56,6 +56,7 @@ var _slam_armed: bool = false
 var _slam_damage_cooldown: float = 0.0
 
 var _anim_time: float = 0.0
+var _face_left: bool = false
 var _trail: Array[Dictionary] = []
 var _trail_timer: float = 0.0
 var _active: bool = false
@@ -259,6 +260,8 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 	var to_target := target_pos - global_position
 	var dist := to_target.length()
 	var dir_to_target := to_target.normalized() if dist > 1.0 else Vector2.UP
+	if absf(dir_to_target.x) > 0.14:
+		_face_left = dir_to_target.x < 0.0
 
 	var base_speed := minf(
 		GameConfig.GHOST_BASE_SPEED + float(room_number - 1) * GameConfig.GHOST_SPEED_PER_ROOM + float(shape_level - 1) * 14.0,
@@ -456,83 +459,77 @@ func _draw() -> void:
 	elif is_enraged:
 		body_col = body_col.lightened(0.14)
 
-	var scale_pulse := 1.0 + (0.14 if (state == GhostState.TELEGRAPH or state == GhostState.BLINK_WINDUP) else 0.0)
-	var shake_x := sin(_anim_time * 48.0) * 3.0 if state == GhostState.FLEE else 0.0
-	draw_set_transform(Vector2(shake_x, -24.0 + hover), 0.0, Vector2(scale_pulse, scale_pulse))
+	var scale_pulse := 1.0 + (0.12 if (state == GhostState.TELEGRAPH or state == GhostState.BLINK_WINDUP) else 0.0)
+	var shake_x := sin(_anim_time * 48.0) * 3.5 if state == GhostState.FLEE else 0.0
+	draw_set_transform(Vector2(shake_x, hover), 0.0, Vector2(scale_pulse, scale_pulse))
 
-	# 进化尖刺（WRAITH / BLINKER 显眼）
-	if shape_level >= 2 and ghost_type != GameConfig.GhostType.SPLITTER:
-		var spike_count := mini(shape_level, 6)
-		for i in range(spike_count):
-			var ang := _anim_time * 2.2 + TAU * float(i) / float(spike_count)
-			var base_p := Vector2(cos(ang) * (r + 8.0), sin(ang) * (r + 4.0))
-			var tip_p := Vector2(cos(ang) * (r + 18.0), sin(ang) * (r + 10.0))
-			draw_line(base_p, tip_p, body_col, 3.0)
-			draw_circle(base_p, 3.0, GameConfig.COLOR_GHOST_CORE)
+	# 计算像素风调制颜色（受击闪白 / 现身淡入 / 冰冻染蓝 / 战车吓跑变紫蓝）
+	var mod := Color.WHITE
+	if _hit_flash_timer > 0.0:
+		mod = Color(2.4, 2.4, 2.4, 1.0)
+	elif is_frozen():
+		mod = Color(0.55, 0.92, 1.0, 0.92)
+	elif state == GhostState.FLEE:
+		mod = Color(0.68, 0.78, 1.25, 0.95)
+	elif _spawn_delay > 0.0:
+		var prog := 1.0 - clampf(_spawn_delay / _spawn_delay_max, 0.0, 1.0)
+		mod.a = 0.25 + prog * 0.50 + sin(_anim_time * 24.0) * 0.12
+	elif is_enraged:
+		mod = Color(1.16, 0.92, 0.96, 1.0)
 
-	# 差异化剪影绘制
+	# 现身召唤法阵圈
+	if _spawn_delay > 0.0:
+		var progress := 1.0 - clampf(_spawn_delay / _spawn_delay_max, 0.0, 1.0)
+		var ring_r := lerpf(r * 2.4, r * 1.1, progress)
+		draw_set_transform(Vector2(0.0, 10.0), 0.0, Vector2(1.0, 0.56))
+		draw_arc(Vector2.ZERO, ring_r, 0.0, TAU, 32, Color(base_col.r, base_col.g, base_col.b, 0.38 + progress * 0.55), 3.5)
+		draw_set_transform(Vector2(shake_x, hover), 0.0, Vector2(scale_pulse, scale_pulse))
+
+	# 升级像素 spritesheet 动画绘制（彻底告别几何塑料块！）
+	var drew_sprite := false
+	var evo_boost := 1.0 + float(mini(shape_level - 1, 5)) * 0.045
 	match ghost_type:
 		GameConfig.GhostType.BLINKER:
-			var diamond := PackedVector2Array([
-				Vector2(0, -r * 1.35),
-				Vector2(r * 1.05, -2),
-				Vector2(0, r * 0.92),
-				Vector2(-r * 1.05, -2),
-			])
-			draw_colored_polygon(diamond, body_col)
-			draw_polyline(diamond, Color.WHITE, 2.0, true)
+			var f_bl := int(_anim_time * 5.0) % 2
+			drew_sprite = SpriteAtlas.draw_sheet_frame(self, "res://assets/sprites/blinker_sheet.png", f_bl, 2, Vector2(0, 12), 1.44 * evo_boost, _face_left, mod)
 		GameConfig.GhostType.BRUTE:
-			var shield := Rect2(-r, -r * 1.08, r * 2.0, r * 1.95)
-			draw_rect(shield, body_col)
-			draw_rect(shield.grow(-5.0), body_col.darkened(0.28))
-			draw_rect(shield, Color("#a3ffcb"), false, 4.0)
-			# 正面护盾徽章
-			draw_line(Vector2(-r * 0.55, -r * 0.5), Vector2(r * 0.55, -r * 0.5), Color("#a3ffcb"), 3.0)
+			var f_br := int(_anim_time * 2.6) % 2
+			drew_sprite = SpriteAtlas.draw_sheet_frame(self, "res://assets/sprites/brute_sheet.png", f_br, 2, Vector2(0, 14), 1.50 * evo_boost, _face_left, mod)
 		GameConfig.GhostType.SPLITTER:
-			draw_circle(Vector2(0, -2), r, body_col)
-			draw_arc(Vector2(0, -2), r, 0.0, TAU, 20, Color("#1a2407"), 2.4)
-			# 双萌角
-			draw_colored_polygon(PackedVector2Array([Vector2(-r * 0.55, -r * 0.8), Vector2(-r * 0.25, -r * 1.3), Vector2(-r * 0.05, -r * 0.85)]), body_col)
-			draw_colored_polygon(PackedVector2Array([Vector2(r * 0.05, -r * 0.85), Vector2(r * 0.25, -r * 1.3), Vector2(r * 0.55, -r * 0.8)]), body_col)
+			var f_sp := int(_anim_time * 6.5) % 2
+			var mini_sc := 0.72 if is_mini else 1.0
+			drew_sprite = SpriteAtlas.draw_sheet_frame(self, "res://assets/sprites/splitter_sheet.png", f_sp, 2, Vector2(0, 10), 1.42 * mini_sc * evo_boost, _face_left, mod)
 		_:
-			var skirt := PackedVector2Array([
-				Vector2(-r, 0),
-				Vector2(-r * 0.85, -r * 0.9),
-				Vector2(0, -r * 1.25),
-				Vector2(r * 0.85, -r * 0.9),
-				Vector2(r, 0),
-				Vector2(r * 0.65, 22 + sin(_anim_time * 9.0) * 5.0),
-				Vector2(r * 0.18, 16 - sin(_anim_time * 9.0) * 4.0),
-				Vector2(-r * 0.25, 24 + cos(_anim_time * 8.0) * 5.0),
-				Vector2(-r * 0.72, 17 - cos(_anim_time * 9.0) * 4.0),
-			])
-			draw_colored_polygon(skirt, body_col)
-			draw_polyline(skirt, GameConfig.COLOR_GHOST_CORE, 2.0, true)
+			var f_wr := 3 if (state == GhostState.TELEGRAPH or state == GhostState.CHARGE) else (int(_anim_time * 5.5) % 3)
+			drew_sprite = SpriteAtlas.draw_sheet_frame(self, "res://assets/sprites/wraith_sheet.png", f_wr, 4, Vector2(0, 14), 1.48 * evo_boost, _face_left, mod)
 
-	# 眼睛与嘴
-	var eye_col := Color("#171c0a") if ghost_type == GameConfig.GhostType.SPLITTER else GameConfig.COLOR_GHOST_CORE
-	draw_circle(Vector2(-7.0, -7.0), 4.0, eye_col)
-	draw_circle(Vector2(7.0, -7.0), 4.0, eye_col)
-	draw_circle(Vector2(-7.0, -7.0), 1.7, Color("#1a0715"))
-	draw_circle(Vector2(7.0, -7.0), 1.7, Color("#1a0715"))
-	draw_rect(Rect2(-5.0, 2.0, 10.0, 6.0 if state != GhostState.CHARGE else 10.0), Color("#1a0715"))
+	if not drew_sprite:
+		draw_circle(Vector2(0, -24), r, body_col)
+
+	# 进化光焰/符咒点（Lv2+ 轻量点缀强化 SHAPE UP 进化辨识度）
+	if shape_level >= 2 and ghost_type != GameConfig.GhostType.SPLITTER:
+		var orb_count := mini(shape_level - 1, 4)
+		for i in range(orb_count):
+			var ang := _anim_time * 2.6 + TAU * float(i) / float(orb_count)
+			var op := Vector2(cos(ang) * (r + 18.0), -30.0 + sin(ang) * 14.0)
+			draw_circle(op, 4.5, Color("#100e1c"))
+			draw_circle(op, 2.8, base_col)
 
 	if state == GhostState.FLEE:
 		var fnt := ThemeDB.fallback_font
 		if fnt != null:
-			draw_string(fnt, Vector2(-4, -r - 12), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, GameConfig.COLOR_TANK)
+			draw_string(fnt, Vector2(-4, -r * 2.6 - 14), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, GameConfig.COLOR_TANK)
 
 	if is_frozen():
-		var ice_box := Rect2(-r - 6, -r - 8, (r + 6) * 2.0, (r + 16) * 1.6)
-		draw_rect(ice_box, Color(GameConfig.COLOR_FREEZE.r, GameConfig.COLOR_FREEZE.g, GameConfig.COLOR_FREEZE.b, 0.28))
+		var ice_box := Rect2(-r - 8, -r * 2.4 - 10, (r + 8) * 2.0, r * 2.5)
+		draw_rect(ice_box, Color(GameConfig.COLOR_FREEZE.r, GameConfig.COLOR_FREEZE.g, GameConfig.COLOR_FREEZE.b, 0.24))
 		draw_rect(ice_box, GameConfig.COLOR_FREEZE, false, 2.4)
 
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	# 受伤后（或盾鬼常驻）在头顶显示血条
+	# 受伤后（或盾鬼常驻）在头顶显示清晰像素血条
 	if hp < max_hp or ghost_type == GameConfig.GhostType.BRUTE:
-		var bar_w := 56.0 if ghost_type == GameConfig.GhostType.BRUTE else 46.0
-		var bar_rect := Rect2(-bar_w * 0.5, -r * 1.85 - 20.0 + hover, bar_w, 6.0)
-		draw_rect(bar_rect, Color("#1a0a16"))
-		draw_rect(Rect2(bar_rect.position, Vector2(bar_w * clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0), 6.0)), base_col)
-		draw_rect(bar_rect, Color.WHITE, false, 1.0)
+		var bar_w := 60.0 if ghost_type == GameConfig.GhostType.BRUTE else 48.0
+		var bar_y := -r * 2.7 - 20.0 + hover
+		draw_rect(Rect2(-bar_w * 0.5 - 1, bar_y - 1, bar_w + 2, 8.0), Color("#100e1c"))
+		draw_rect(Rect2(-bar_w * 0.5, bar_y, bar_w * clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0), 6.0), base_col)
