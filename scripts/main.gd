@@ -75,6 +75,9 @@ func _build_scene_nodes() -> void:
 	_player.freeze_wave_requested.connect(_on_freeze_wave_requested)
 	_player.barrett_fired.connect(_on_barrett_fired)
 	_player.pan_swung.connect(_on_pan_swung)
+	_player.mimic_tuning_started.connect(_on_mimic_tuning_started)
+	_player.mimic_locked.connect(_on_mimic_locked)
+	_player.mimic_exited.connect(_on_mimic_exited)
 	_player.land_impact.connect(_on_player_land_impact)
 	_player.dash_burst.connect(_on_dash_burst)
 	_player.sound_requested.connect(_on_sound_requested)
@@ -333,18 +336,22 @@ func _process(delta: float) -> void:
 
 	_spike_cooldown = maxf(0.0, _spike_cooldown - dt)
 
-	var auto_unlocked := _room_view.update_room(dt)
+	# 心跳子弹时间：调色解谜期间，世界机关与鬼群减速至 20%！
+	var is_tuning := _player.mimic_phase == PlayerEntity.MimicPhase.TUNING
+	var world_dt := dt * (GameConfig.MIMIC_TUNE_TIME_SCALE if is_tuning else 1.0)
+
+	var auto_unlocked := _room_view.update_room(world_dt)
 	if auto_unlocked:
 		_sfx.play("unlock")
 		_hud.show_banner("DOORS OPEN! DASH INTO A GATE!", GameConfig.COLOR_LOCK_ACTIVE, 1.9)
 
 	_player.set_env_state(_room_view.sample_env_force(_player.global_position, true), _room_view.is_point_slippery(_player.global_position))
 	_player.update_player(dt, _room_view.obstacles, _room_view.room_rect, _room_view)
-	_projectiles.update_projectiles(dt, _room_view.room_rect, _room_view.obstacles, _ghosts, _room_view.physics)
+	_projectiles.update_projectiles(world_dt, _room_view.room_rect, _room_view.obstacles, _ghosts, _room_view.physics)
 	for g in _ghosts:
 		if is_instance_valid(g) and not g.is_dead:
 			g.set_env_state(_room_view.sample_env_force(g.global_position, false), _room_view.is_point_slippery(g.global_position))
-			g.update_ghost(dt, _player, _room_view.room_rect, _room_view.obstacles, _room_number, _room_view)
+			g.update_ghost(world_dt, _player, _room_view.room_rect, _room_view.obstacles, _room_number, _room_view)
 			# 马桶中央旋涡地形杀：把鬼拍进/炸进洞口直接“冲走了!”瞬杀！
 			if _room_view.is_in_toilet_kill_hole(g.global_position) and not g.is_spawning():
 				_sfx.play("flush")
@@ -390,6 +397,10 @@ func _check_ghost_vs_ghost_slam() -> void:
 func _check_world_interactions() -> void:
 	var p_pos := _player.global_position
 	var airborne := _player.is_airborne()
+	# 调色或伪装潜行期间，忽略地面尖刺/弹簧/拾取/踏板/进门（防止误触破隐！）
+	if _player.mimic_phase == PlayerEntity.MimicPhase.TUNING or _player.mimic_phase == PlayerEntity.MimicPhase.HIDDEN:
+		_player.set_in_mud(false)
+		return
 
 	# 1. 泥沼减速（含盾鬼临时泥沼，起跳/喷气/战车无视）
 	_player.set_in_mud(_room_view.is_point_in_any_mud(p_pos))
@@ -765,6 +776,7 @@ func _sync_hud_state() -> void:
 	_hud.nav_obstacles = _room_view.obstacles
 	_hud.nav_layout = _room_view.current_layout
 	_hud.nav_open_gates = _room_view.open_gates
+	_hud.mimic_state = _player.get_mimic_ui_state()
 
 
 func _distance_point_to_segment(pt: Vector2, a: Vector2, b: Vector2) -> float:
@@ -777,6 +789,9 @@ func _distance_point_to_segment(pt: Vector2, a: Vector2, b: Vector2) -> float:
 
 
 func _on_barrett_fired(origin: Vector2, dir: Vector2, damage: float, range_len: float, level: int) -> void:
+	var ambush_mult := _player.consume_pop_bonus()
+	if ambush_mult > 1.01:
+		_fx.spawn_text(origin + Vector2(0, -48), "AMBUSH x%.1f!" % ambush_mult, GameConfig.COLOR_GOLD, 1.1)
 	# Lv5 质变：三轨毁灭扇形齐射！
 	var angles: Array[float] = [0.0]
 	if level >= 5:
@@ -786,7 +801,7 @@ func _on_barrett_fired(origin: Vector2, dir: Vector2, damage: float, range_len: 
 		var shot_dir := dir.normalized().rotated(ang)
 		var end_pos := origin + shot_dir * range_len
 		var width := 24.0 if ang == 0.0 else 14.0
-		var beam_dmg := damage if ang == 0.0 else damage * 0.65
+		var beam_dmg := (damage if ang == 0.0 else damage * 0.65) * ambush_mult
 		_fx.spawn_beam(origin, end_pos, width, GameConfig.COLOR_GOLD if level >= 5 else GameConfig.COLOR_BARRETT, 0.30)
 
 		for g in _ghosts:
@@ -819,6 +834,13 @@ func _on_barrett_fired(origin: Vector2, dir: Vector2, damage: float, range_len: 
 
 
 func _on_pan_swung(origin: Vector2, dir: Vector2, radius: float, damage: float, crit_damage: float, knockback: float, level: int) -> void:
+	var ambush_mult := _player.consume_pop_bonus()
+	if ambush_mult > 1.01:
+		_fx.spawn_text(origin + Vector2(0, -48), "AMBUSH x%.1f!" % ambush_mult, GameConfig.COLOR_GOLD, 1.1)
+	damage *= ambush_mult
+	crit_damage *= ambush_mult
+	if ambush_mult > 1.01:
+		knockback *= 1.35
 	_fx.spawn_arc_slash(origin, dir, radius, GameConfig.COLOR_PAN, 0.22)
 	# Lv3 质变：月牙震荡锅（挥拍发射中程冲击波）
 	if level >= 3:
@@ -996,6 +1018,58 @@ func _on_ghost_caught_player(from_pos: Vector2) -> void:
 	if _player.take_damage(1, from_pos):
 		_trigger_damage_juice(GameConfig.COLOR_GHOST)
 		_fx.spawn_text(_player.global_position + Vector2(0, -34), "-1 HP", GameConfig.COLOR_GHOST)
+
+
+func _on_mimic_tuning_started(prop: Dictionary) -> void:
+	_fx.spawn_ring(prop.get("pos", _player.global_position) as Vector2, 58.0, prop.get("color", GameConfig.COLOR_UI_CYAN) as Color, 0.26)
+
+
+func _on_mimic_locked(tier: int, _match_ratio: float, _prop: Dictionary) -> void:
+	match tier:
+		1:
+			_sfx.play("unlock")
+			_hud.trigger_flash(GameConfig.COLOR_UI_READY, 0.18)
+			_fx.spawn_text(_player.global_position + Vector2(0, -46), "PERFECT BLEND!", GameConfig.COLOR_UI_READY, 1.05)
+		2:
+			_sfx.play("switch")
+			_fx.spawn_text(_player.global_position + Vector2(0, -46), "OK FIT · HOLD!", GameConfig.COLOR_GOLD, 0.95)
+		_:
+			_sfx.play("hit")
+			_hud.trigger_flash(GameConfig.COLOR_UI_CRIMSON, 0.35)
+			_shake_strength = maxf(_shake_strength, 9.5)
+			_fx.spawn_text(_player.global_position + Vector2(0, -46), "BUSTED!", GameConfig.COLOR_UI_CRIMSON, 1.25)
+			_hud.show_banner("COLOR MISMATCH! GHOSTS ALERTED!", GameConfig.COLOR_UI_CRIMSON, 1.8)
+			for g in _ghosts:
+				if is_instance_valid(g) and not g.is_dead:
+					g.alert_to_position(_player.global_position, true)
+
+
+func _on_mimic_exited(reason: String, pos: Vector2, _z: float, tier: int) -> void:
+	if reason == "pop_out":
+		var col := GameConfig.COLOR_GOLD if tier == 1 else GameConfig.COLOR_UI_CYAN
+		_sfx.play("pan")
+		_fx.spawn_ring(pos, GameConfig.MIMIC_POP_WAVE_RADIUS, col, 0.32)
+		_fx.spawn_burst(pos, col, 14, 240.0)
+		_fx.spawn_text(pos + Vector2(0, -42), "POP-OUT! 2x" if tier == 1 else "POP-OUT!", col, 1.05)
+		_shake_strength = maxf(_shake_strength, 7.0)
+		for g in _ghosts:
+			if not is_instance_valid(g) or g.is_dead:
+				continue
+			if g.global_position.distance_to(pos) <= GameConfig.MIMIC_POP_WAVE_RADIUS + g.get_radius():
+				if _room_view.physics.is_configured() and _room_view.physics.is_line_blocked(pos, g.global_position):
+					continue
+				var push := (g.global_position - pos).normalized()
+				if push.length_squared() < 0.01:
+					push = Vector2.UP
+				g.apply_knockback(push * GameConfig.MIMIC_POP_WAVE_FORCE, true)
+	elif reason == "caught":
+		_sfx.play("hit")
+		_hud.trigger_flash(GameConfig.COLOR_UI_CRIMSON, 0.32)
+		_shake_strength = maxf(_shake_strength, 10.0)
+		_fx.spawn_text(pos + Vector2(0, -46), "SPOTTED!", GameConfig.COLOR_UI_CRIMSON, 1.2)
+		for g in _ghosts:
+			if is_instance_valid(g) and not g.is_dead:
+				g.alert_to_position(pos, true)
 
 
 func _on_player_fell_in_pit(_zone: int, old_pos: Vector2) -> void:

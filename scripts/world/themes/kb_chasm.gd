@@ -21,6 +21,7 @@ static func build_layout() -> Dictionary:
 	var spikes: Array[Dictionary] = []
 	var door_slots: Array[Dictionary] = []
 	var special_pads: Array[Dictionary] = []
+	var mimic_props: Array[Dictionary] = []
 
 	# 1. 基础底板：Zone A 南低层 (z=0) 与 Zone B 北高台 (z=32)
 	surfaces.append(MapSchema.make_surface(
@@ -253,12 +254,20 @@ static func build_layout() -> Dictionary:
 	door_slots.append({"pos": Vector2(1440.0, 280.0), "z": MapSchema.ELEV_HIGH, "zone": MapSchema.ZoneId.ZONE_B, "badge": "F-ROW"})
 	door_slots.append({"pos": Vector2(2580.0, 310.0), "z": MapSchema.ELEV_HIGH, "zone": MapSchema.ZoneId.ZONE_B, "badge": "ENTER"})
 
+	# 12. 可冲刺附着并调色融体的主题道具（色相各异，开局左右一眼可见！）
+	mimic_props.append(MapSchema.make_mimic_prop("KEY_ESC_A", Vector2(1100.0, 1625.0), MapSchema.ELEV_LOW, MapSchema.ZoneId.ZONE_A, Vector2(68.0, 56.0), "keycap", Color("#ff5b6e"), "BLEND"))
+	mimic_props.append(MapSchema.make_mimic_prop("KEY_WASD_A", Vector2(1780.0, 1625.0), MapSchema.ELEV_LOW, MapSchema.ZoneId.ZONE_A, Vector2(68.0, 56.0), "keycap", Color("#4be3ff"), "BLEND"))
+	mimic_props.append(MapSchema.make_mimic_prop("KEY_RGB_L", Vector2(980.0, 1140.0), MapSchema.ELEV_HIGH, MapSchema.ZoneId.ZONE_A, Vector2(64.0, 52.0), "keycap", Color("#ff9e3d"), "BLEND"))
+	mimic_props.append(MapSchema.make_mimic_prop("KEY_RGB_R", Vector2(1900.0, 1140.0), MapSchema.ELEV_HIGH, MapSchema.ZoneId.ZONE_A, Vector2(60.0, 52.0), "switch", Color("#55f0b6"), "BLEND"))
+	mimic_props.append(MapSchema.make_mimic_prop("KEY_VIO_B", Vector2(1040.0, 390.0), MapSchema.ELEV_HIGH, MapSchema.ZoneId.ZONE_B, Vector2(64.0, 52.0), "keycap", Color("#b56bff"), "BLEND"))
+	mimic_props.append(MapSchema.make_mimic_prop("KEY_GLD_B", Vector2(1840.0, 390.0), MapSchema.ELEV_HIGH, MapSchema.ZoneId.ZONE_B, Vector2(60.0, 52.0), "switch", Color("#ffd859"), "BLEND"))
+
 	return {
 		"id": "kb_chasm_v1",
 		"theme_id": MapCatalog.ThemeId.KEYBOARD,
 		"name": "KB CHASM",
-		"act": "A: SPACE OVER CHASM · B: HIGH DECK",
-		"tip": "SPACE LEAPS THE GAP! RAMPS WORK TOO!",
+		"act": "DASH INTO KEYCAPS TO BLEND · NO AUTO-OPEN!",
+		"tip": "HIT KEY OR KO ALL GHOSTS TO UNLOCK!",
 		"bounds_kind": "rect",
 		"bounds_rect": OUTER_RECT,
 		"zones": {
@@ -301,6 +310,7 @@ static func build_layout() -> Dictionary:
 		],
 		"door_slots": door_slots,
 		"special_pads": special_pads,
+		"mimic_props": mimic_props,
 		"player_spawn": Vector2(1440.0, 1650.0),
 		"ghost_spawns_a": [
 			Vector2(280.0, 1120.0),

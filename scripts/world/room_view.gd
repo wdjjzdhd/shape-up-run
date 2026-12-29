@@ -120,6 +120,7 @@ func generate_room(number: int, archetype: String, next_door_types: Array[int], 
 	pickups.clear()
 	lock_pads.clear()
 	doors.clear()
+	mimic_props.clear()
 	_pressed_keys.clear()
 	flush_cycle_timer = 0.0
 	flush_state = 0
@@ -171,6 +172,8 @@ func generate_room(number: int, archetype: String, next_door_types: Array[int], 
 			})
 		for sp in current_layout.get("springs", []):
 			springs.append((sp as Dictionary).duplicate())
+		for mp in current_layout.get("mimic_props", []):
+			mimic_props.append((mp as Dictionary).duplicate())
 		if not safe:
 			for spk in current_layout.get("spikes", []):
 				spikes.append((spk as Dictionary).duplicate())
@@ -621,14 +624,9 @@ func update_room(delta: float) -> bool:
 			gate_timers[gid] = maxf(0.0, float(gate_timers[gid]) - delta)
 			if float(gate_timers[gid]) <= 0.0:
 				open_gate(str(gid))
-		# 双区单向节奏：仅在玩家进入 Zone B 后才启动出口门倒计时！
-		var np_unlocked := false
-		if zone_b_entered and not doors_unlocked:
-			unlock_timer = maxf(0.0, unlock_timer - delta)
-			if unlock_timer <= 0.0:
-				np_unlocked = unlock_all_doors()
+		# 难度升级：取消出口自动倒计时开门保底！仅靠踩 KEY 锁板或清场开启出口门。
 		queue_redraw()
-		return np_unlocked
+		return false
 
 	if theme_id == MapCatalog.ThemeId.MAZE:
 		_maze_spike_timer = fmod(_maze_spike_timer + delta, MapCatalog.MAZE_SPIKE_PERIOD)
@@ -665,14 +663,9 @@ func update_room(delta: float) -> bool:
 			map_sfx_requested.emit("chime")
 			clock_chime_pulse.emit(room_rect.get_center())
 
-	var auto_unlocked := false
-	if not doors_unlocked:
-		unlock_timer = maxf(0.0, unlock_timer - delta)
-		if unlock_timer <= 0.0:
-			auto_unlocked = unlock_all_doors()
-
+	# 难度升级：取消旧 5 图 11s 自动开门保底，仅靠踩 KEY 锁板或清场开闸！
 	queue_redraw()
-	return auto_unlocked
+	return false
 
 
 func get_door_trigger_rect(door: Dictionary) -> Rect2:
@@ -709,7 +702,8 @@ func _draw() -> void:
 			springs,
 			spikes,
 			lock_pads,
-			pickups
+			pickups,
+			mimic_props
 		)
 		for tm in temp_muds:
 			var r_tm: Rect2 = tm["rect"]

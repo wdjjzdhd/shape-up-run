@@ -159,6 +159,7 @@ var nav_pickups: Array[Dictionary] = []
 var nav_obstacles: Array[Rect2] = []
 var nav_layout: Dictionary = {}
 var nav_open_gates: Dictionary = {}
+var mimic_state: Dictionary = {}
 
 var _draw_node: Control
 
@@ -299,6 +300,12 @@ func _render_overlay(c: Control, font: Font) -> void:
 	if mode == ScreenMode.PLAYING and _intro_timer > 0.0:
 		_draw_stage_intro(c, font, vp)
 
+	# 2.5 调色拟态提示牌（仅在心跳子弹时间 TUNING 期间短显，零遮挡中央！）
+	if mode == ScreenMode.PLAYING and int(mimic_state.get("phase", 0)) == PlayerEntity.MimicPhase.TUNING:
+		var tbar := Rect2(vp.x * 0.5 - 210.0, 18.0, 420.0, 34.0)
+		_draw_arcade_panel(c, tbar, GameConfig.COLOR_UI_SURFACE, GameConfig.COLOR_UI_GOLD, GameConfig.COLOR_UI_GOLD_BOT, 3.0, 2.0, GameConfig.COLOR_UI_GOLD, true)
+		_centered_text_shadow(c, font, Vector2(tbar.get_center().x, tbar.position.y + 22.0), "MATCH COLOR [A/D · MOUSE]  ->  [SPACE / LMB]", 12, GameConfig.COLOR_UI_GOLD, GameConfig.COLOR_UI_INK)
+
 	# 3. 顶部紧凑短提示横幅
 	if mode == ScreenMode.PLAYING and banner_timer > 0.0 and not banner_text.is_empty():
 		var bw := clampf(float(banner_text.length()) * 9.0 + 36.0, 190.0, 420.0)
@@ -369,7 +376,7 @@ func _draw_top_left_cluster(c: Control, font: Font) -> void:
 	var mode_lbl := "ENDLESS" if is_endless_run else ("KEEP" if is_inherit_run else "PURE")
 	_centered_text(c, font, Vector2(ko_rect.get_center().x, ko_rect.position.y + 34.0), mode_lbl, 10, m_col)
 
-	# 第二行：紧凑门锁进度条
+	# 第二行：紧凑门锁进度条（取消 11s 划水保底，改显 KEY / KO 硬核目标！）
 	var door_rect := Rect2(20.0, 66.0, 356.0, 28.0)
 	var d_top := GameConfig.COLOR_UI_READY if doors_unlocked else GameConfig.COLOR_UI_BEVEL_TOP
 	_draw_arcade_panel(c, door_rect, GameConfig.COLOR_UI_SURFACE, d_top, GameConfig.COLOR_UI_BEVEL_BOT, 3.0, 3.0, d_top, false)
@@ -380,14 +387,14 @@ func _draw_top_left_cluster(c: Control, font: Font) -> void:
 	}
 	_draw_pixel_sprite(c, Vector2(door_rect.position.x + 10.0, door_rect.position.y + 6.0), 2.0, ICON_LOCK_OPEN if doors_unlocked else ICON_LOCK_CLOSED, lock_pal)
 	_text(c, font, Vector2(door_rect.position.x + 32.0, door_rect.position.y + 19.0), "DOOR", 11, GameConfig.COLOR_TEXT_SUB)
-	var prog := 1.0 if doors_unlocked else clampf(1.0 - unlock_timer / maxf(GameConfig.ROOM_UNLOCK_FALLBACK_TIME, 0.1), 0.0, 1.0)
-	var bar_rect := Rect2(door_rect.position.x + 76.0, door_rect.position.y + 6.0, 198.0, 16.0)
-	_draw_segmented_bar(c, bar_rect, 8, prog, GameConfig.COLOR_UI_READY if doors_unlocked else GameConfig.COLOR_UI_CYAN, GameConfig.COLOR_UI_GOLD)
-	var status_txt := "OPEN!" if doors_unlocked else ("%.1fs" % unlock_timer)
+	var prog := 1.0 if doors_unlocked else clampf(float(kills_total) / maxf(float(kills_total + ghost_alive_count), 1.0), 0.0, 0.92)
+	var bar_rect := Rect2(door_rect.position.x + 76.0, door_rect.position.y + 6.0, 186.0, 16.0)
+	_draw_segmented_bar(c, bar_rect, 8, prog, GameConfig.COLOR_UI_READY if doors_unlocked else GameConfig.COLOR_UI_CRIMSON, GameConfig.COLOR_UI_GOLD)
+	var status_txt := "OPEN!" if doors_unlocked else "KEY / KO"
 	var status_col := GameConfig.COLOR_UI_READY if doors_unlocked else GameConfig.COLOR_UI_GOLD
 	if doors_unlocked and int(Time.get_ticks_msec() / 220) % 2 == 0:
 		status_col = GameConfig.COLOR_TEXT_MAIN
-	_text_shadow(c, font, Vector2(bar_rect.end.x + 10.0, door_rect.position.y + 19.0), status_txt, 12, status_col, GameConfig.COLOR_UI_INK)
+	_text_shadow(c, font, Vector2(bar_rect.end.x + 8.0, door_rect.position.y + 19.0), status_txt, 11, status_col, GameConfig.COLOR_UI_INK)
 
 
 # ------------------------------------------------------------------------------
@@ -472,12 +479,24 @@ func _draw_escape_dock(c: Control, font: Font) -> void:
 		var r := Rect2(sx + float(i) * (slot_w + gap), sy, slot_w, slot_h)
 		_draw_item_slot_card(c, font, r, slot)
 
-	# 底部超薄 DASH [SHIFT] 分段能量条
+	# 底部超薄 DASH [SHIFT] / MELD 能量条
+	var m_phase := int(mimic_state.get("phase", 0))
+	var m_active := m_phase == PlayerEntity.MimicPhase.TUNING or m_phase == PlayerEntity.MimicPhase.HIDDEN
 	var dy := dock.end.y - 17.0
-	_text(c, font, Vector2(dock.position.x + 7.0, dy + 10.0), "DASH", 9, GameConfig.COLOR_UI_GOLD)
-	var dash_bar := Rect2(dock.position.x + 42.0, dy, 166.0, 12.0)
-	_draw_segmented_bar(c, dash_bar, 5, 1.0 - dash_cd_ratio, GameConfig.COLOR_UI_CYAN, GameConfig.COLOR_UI_READY)
-	_right_text(c, font, Vector2(dock.end.x - 7.0, dy + 10.0), "SHIFT", 9, GameConfig.COLOR_TEXT_SUB)
+	if m_active:
+		var t_left := float(mimic_state.get("time_left", 0.0))
+		var t_max := maxf(float(mimic_state.get("time_max", 1.0)), 0.1)
+		var m_ratio := clampf(t_left / t_max, 0.0, 1.0)
+		var warn := m_ratio < 0.28 and int(Time.get_ticks_msec() / 120) % 2 == 0
+		_text(c, font, Vector2(dock.position.x + 7.0, dy + 10.0), "TUNE" if m_phase == PlayerEntity.MimicPhase.TUNING else "MELD", 9, GameConfig.COLOR_UI_CRIMSON if warn else GameConfig.COLOR_UI_READY)
+		var meld_bar := Rect2(dock.position.x + 42.0, dy, 166.0, 12.0)
+		_draw_segmented_bar(c, meld_bar, 5, m_ratio, GameConfig.COLOR_UI_CRIMSON if warn else GameConfig.COLOR_UI_READY, GameConfig.COLOR_UI_GOLD)
+		_right_text(c, font, Vector2(dock.end.x - 7.0, dy + 10.0), "%.1fs" % t_left, 9, GameConfig.COLOR_UI_CRIMSON if warn else GameConfig.COLOR_TEXT_MAIN)
+	else:
+		_text(c, font, Vector2(dock.position.x + 7.0, dy + 10.0), "DASH", 9, GameConfig.COLOR_UI_GOLD)
+		var dash_bar := Rect2(dock.position.x + 42.0, dy, 166.0, 12.0)
+		_draw_segmented_bar(c, dash_bar, 5, 1.0 - dash_cd_ratio, GameConfig.COLOR_UI_CYAN, GameConfig.COLOR_UI_READY)
+		_right_text(c, font, Vector2(dock.end.x - 7.0, dy + 10.0), "SHIFT", 9, GameConfig.COLOR_TEXT_SUB)
 
 
 func _draw_item_slot_card(c: Control, font: Font, r: Rect2, slot: Dictionary) -> void:
