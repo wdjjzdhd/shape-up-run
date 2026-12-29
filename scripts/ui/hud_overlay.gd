@@ -1,8 +1,8 @@
 class_name HudOverlay
 extends CanvasLayer
 
-## 轻量化 HUD 与状态覆盖层（开始/结算/危险暗角/双槽冷却/多鬼雷达/瞄准准星）。
-## 若 res://assets/fonts/ui_font.ttf 存在则自动加载，保障 Web 导出字体一致。
+## 复古街机像素风 HUD 与状态覆盖层（对齐 Stitch DESIGN.md）。
+## 采用 0px 硬边、#100e1c 粗墨外框、三层斜角 bevel、四角铆钉与硬偏移阴影，彻底告别塑料感。
 
 signal start_requested
 signal restart_requested(keep_weapons: bool)
@@ -15,8 +15,102 @@ enum ScreenMode {
 	GAMEOVER,
 }
 
+# 点阵像素图标定义（零外链依赖，100% 锐利硬边）
+const ICON_HEART: PackedStringArray = [
+	".KKK..KKK.",
+	"KHHHKKHHRK",
+	"KHHRRHRRRK",
+	"KRRRRRRRRK",
+	"KRRRRRRRRK",
+	".KRRRRRRK.",
+	"..KDRRDK..",
+	"...KDDK...",
+	"....KK....",
+]
+const ICON_HEART_EMPTY: PackedStringArray = [
+	".EEE..EEE.",
+	"E...EE...E",
+	"E..E..E..E",
+	"E........E",
+	"E........E",
+	".E......E.",
+	"..E....E..",
+	"...E..E...",
+	"....EE....",
+]
+const ICON_GHOST: PackedStringArray = [
+	"..WWWWW..",
+	".WWWWWWW.",
+	".WKEWKEW.",
+	".WWWWWWW.",
+	".WWWWWWW.",
+	".WWWWWWW.",
+	".WW.WW.W.",
+	".W..W..W.",
+]
+const ICON_LOCK_CLOSED: PackedStringArray = [
+	"..GGGG..",
+	".G....G.",
+	".G....G.",
+	"GGGGGGGG",
+	"GGKGGKGG",
+	"GGGKKGGG",
+	"GGGKKGGG",
+	"GGGGGGGG",
+]
+const ICON_LOCK_OPEN: PackedStringArray = [
+	"..OOOO..",
+	".O....O.",
+	".O......",
+	"OOOOOOOO",
+	"OOKOOKOO",
+	"OOOKKOOO",
+	"OOOKKOOO",
+	"OOOOOOOO",
+]
+const ICON_SPRING: PackedStringArray = [
+	"..CCCCCC..",
+	".CLLLLLLC.",
+	"..CCCCCC..",
+	"...WWWW...",
+	"..CCCCCC..",
+	"...WWWW...",
+	".SSSSSSSS.",
+	"KKKKKKKKKK",
+]
+const ICON_JETPACK: PackedStringArray = [
+	".GGG..GGG.",
+	".GWG..GWG.",
+	".GGGSSGGG.",
+	".GGGSSGGG.",
+	".GGG..GGG.",
+	".FOO..OOF.",
+	"..FF..FF..",
+	"..YY..YY..",
+]
+const ICON_FREEZE: PackedStringArray = [
+	"....WW....",
+	".W..CC..W.",
+	"..WCCCCW..",
+	"WWCCCCCCWW",
+	"..WCCCCW..",
+	".W..CC..W.",
+	"....WW....",
+	"..........",
+]
+const ICON_PLAY: PackedStringArray = [
+	"KK......",
+	"KKK.....",
+	"KKKKK...",
+	"KKKKKK..",
+	"KKKKK...",
+	"KKK.....",
+	"KK......",
+]
+
 var mode: int = ScreenMode.TITLE
 var room_number: int = 1
+var map_name: String = ""
 var best_room_pure: int = 1
 var best_room_inherit: int = 1
 var is_inherit_run: bool = false
@@ -48,6 +142,10 @@ var flash_alpha: float = 0.0
 var banner_text: String = ""
 var banner_color: Color = GameConfig.COLOR_TEXT_MAIN
 var banner_timer: float = 0.0
+var _intro_timer: float = 0.0
+var _intro_duration: float = 2.0
+var _intro_title: String = ""
+var _intro_sub: String = ""
 var doors_unlocked: bool = false
 var unlock_timer: float = 0.0
 
@@ -90,14 +188,19 @@ func _ready() -> void:
 	add_child(_draw_node)
 
 
+func _get_title_play_rect() -> Rect2:
+	var vp := GameConfig.VIEWPORT_SIZE
+	return Rect2(vp.x * 0.5 - 170.0, 444.0, 340.0, 66.0)
+
+
 func _get_gameover_keep_rect() -> Rect2:
 	var vp := GameConfig.VIEWPORT_SIZE
-	return Rect2(vp.x * 0.5 - 290.0, 408.0, 276.0, 74.0)
+	return Rect2(vp.x * 0.5 - 356.0, 294.0, 340.0, 232.0)
 
 
 func _get_gameover_reset_rect() -> Rect2:
 	var vp := GameConfig.VIEWPORT_SIZE
-	return Rect2(vp.x * 0.5 + 14.0, 408.0, 276.0, 74.0)
+	return Rect2(vp.x * 0.5 + 16.0, 294.0, 340.0, 232.0)
 
 
 func enter_gameover() -> void:
@@ -127,16 +230,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif event.keycode == KEY_ENTER and not can_keep_loadout:
 				restart_requested.emit(false)
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var mpos: Vector2 = _draw_node.get_local_mouse_position() if _draw_node != null else (event as InputEventMouseButton).position
 		if mode == ScreenMode.TITLE:
 			start_requested.emit()
 		elif mode == ScreenMode.VICTORY and _panel_lock_timer <= 0.0:
-			var mv: Vector2 = _draw_node.get_local_mouse_position() if _draw_node != null else (event as InputEventMouseButton).position
-			if _get_gameover_keep_rect().has_point(mv):
+			if _get_gameover_keep_rect().has_point(mpos):
 				endless_continue_requested.emit()
-			elif _get_gameover_reset_rect().has_point(mv):
+			elif _get_gameover_reset_rect().has_point(mpos):
 				restart_requested.emit(false)
 		elif mode == ScreenMode.GAMEOVER and _panel_lock_timer <= 0.0:
-			var mpos: Vector2 = _draw_node.get_local_mouse_position() if _draw_node != null else (event as InputEventMouseButton).position
 			if _get_gameover_keep_rect().has_point(mpos) and can_keep_loadout:
 				restart_requested.emit(true)
 			elif _get_gameover_reset_rect().has_point(mpos):
@@ -154,9 +256,17 @@ func show_banner(text: String, color: Color, duration: float = 1.9) -> void:
 	banner_timer = duration
 
 
+func start_stage_intro(room_num: int, title: String, act_sub: String) -> void:
+	_intro_duration = 2.0
+	_intro_timer = _intro_duration
+	_intro_title = "STAGE %02d · %s" % [room_num, title]
+	_intro_sub = act_sub
+
+
 func update_hud(delta: float) -> void:
 	flash_alpha = maxf(0.0, flash_alpha - delta * 2.1)
 	banner_timer = maxf(0.0, banner_timer - delta)
+	_intro_timer = maxf(0.0, _intro_timer - delta)
 	_panel_lock_timer = maxf(0.0, _panel_lock_timer - delta)
 	if _draw_node != null:
 		_draw_node.queue_redraw()
@@ -164,303 +274,661 @@ func update_hud(delta: float) -> void:
 
 func _render_overlay(c: Control, font: Font) -> void:
 	var vp := GameConfig.VIEWPORT_SIZE
+	var mouse_pos := c.get_local_mouse_position()
 
-	# 0. 轻度复古影院暗角（衬托像素精灵质感，零开销 Web 友好）
-	var vig := Color(0.03, 0.02, 0.06, 0.24)
-	c.draw_rect(Rect2(0, 0, vp.x, 40), vig)
-	c.draw_rect(Rect2(0, vp.y - 46, vp.x, 46), vig)
-	c.draw_rect(Rect2(0, 40, 42, vp.y - 86), vig)
-	c.draw_rect(Rect2(vp.x - 42, 40, 42, vp.y - 86), vig)
-
-	# 1. 女鬼逼近危险边缘脉冲红晕
+	# 0. 危险脉冲硬边警告框（保留干净中央视野，不加模糊遮罩）
 	if mode == ScreenMode.PLAYING and danger_ratio > 0.01 and not tank_active:
-		var pulse := 0.72 + absf(sin(Time.get_ticks_msec() * 0.012)) * 0.28
+		var pulse := 0.65 + absf(sin(Time.get_ticks_msec() * 0.014)) * 0.35
 		var a := danger_ratio * GameConfig.COLOR_DANGER_VIGNETTE.a * pulse
-		var col := Color(GameConfig.COLOR_DANGER_VIGNETTE.r, GameConfig.COLOR_DANGER_VIGNETTE.g, GameConfig.COLOR_DANGER_VIGNETTE.b, a)
-		var border := 22.0 + danger_ratio * 24.0
-		c.draw_rect(Rect2(0, 0, vp.x, border), col)
-		c.draw_rect(Rect2(0, vp.y - border, vp.x, border), col)
-		c.draw_rect(Rect2(0, 0, border, vp.y), col)
-		c.draw_rect(Rect2(vp.x - border, 0, border, vp.y), col)
+		var dcol := Color(GameConfig.COLOR_UI_CRIMSON.r, GameConfig.COLOR_UI_CRIMSON.g, GameConfig.COLOR_UI_CRIMSON.b, a)
+		var border := 10.0 + danger_ratio * 16.0
+		c.draw_rect(Rect2(0, 0, vp.x, border), dcol)
+		c.draw_rect(Rect2(0, vp.y - border, vp.x, border), dcol)
+		c.draw_rect(Rect2(0, 0, border, vp.y), dcol)
+		c.draw_rect(Rect2(vp.x - border, 0, border, vp.y), dcol)
 
-	# 2. 顶部双槽 HUD 栏（含已解锁武器/道具独立冷却三格组）
+	# 1. 战斗态紧凑街机 HUD（底栏仅高 68px，彻底解放战斗视野；已移除多余准星/边缘指引箭头）
 	if mode == ScreenMode.PLAYING or mode == ScreenMode.VICTORY or mode == ScreenMode.GAMEOVER:
-		c.draw_rect(Rect2(16, 10, vp.x - 32, 56), GameConfig.COLOR_HUD_PANEL)
-		c.draw_rect(Rect2(16, 10, vp.x - 32, 56), GameConfig.COLOR_FLOOR_BORDER, false, 1.5)
+		_draw_top_left_cluster(c, font)
+		_draw_weapon_dock(c, font, mouse_pos)
+		_draw_escape_dock(c, font)
+		_draw_minimap_panel(c, font, vp)
 
-		var room_txt := ("∞ R%d" % room_number) if is_endless_run else ("R%d/%d" % [room_number, GameConfig.VICTORY_ROOM_COUNT])
-		_text(c, font, Vector2(26, 34), room_txt, 17, GameConfig.COLOR_TANK if (room_number == GameConfig.VICTORY_ROOM_COUNT and not is_endless_run) else GameConfig.COLOR_TEXT_MAIN)
-		var sub_txt := "杀%d·继承" % kills_total if is_inherit_run else "杀%d·纯净" % kills_total
-		var sub_col := GameConfig.COLOR_TANK if is_inherit_run else GameConfig.COLOR_BARRETT
-		_text(c, font, Vector2(26, 54), sub_txt, 11, sub_col)
-		_text(c, font, Vector2(108, 44), "鬼×%d Lv%d" % [ghost_alive_count, ghost_level], 14, GameConfig.COLOR_GHOST)
+	# 2. 起承转合：切房硬边幕帘拉开 + 简洁章节卡
+	if mode == ScreenMode.PLAYING and _intro_timer > 0.0:
+		_draw_stage_intro(c, font, vp)
 
-		# 生命值格（最多 7 格紧凑显示）
-		var hp_start_x := 196.0
-		var hp_step := 19.0 if max_hp <= 6 else 14.0
-		for i in range(max_hp):
-			var filled := i < hp
-			var box := Rect2(hp_start_x + float(i) * hp_step, 30, 14, 15)
-			c.draw_rect(box, GameConfig.COLOR_TANK if (filled and tank_active) else (GameConfig.COLOR_GHOST if filled else Color("#2b2e44")))
-			c.draw_rect(box, GameConfig.COLOR_TEXT_MAIN if filled else GameConfig.COLOR_FLOOR_BORDER, false, 1.3)
-
-		# 中央门状态
-		var door_msg := "门已开▲撞门!" if doors_unlocked else "%.1fs·锁·灭" % unlock_timer
-		var door_col := GameConfig.COLOR_LOCK_ACTIVE if doors_unlocked else GameConfig.COLOR_LOCK_IDLE
-		_centered_text(c, font, Vector2(414, 44), door_msg, 13, door_col)
-
-		# 武器五格组 [1-5 / 滚轮]
-		_text(c, font, Vector2(500, 25), "武器 [左键 · 1-5 / 滚轮 · Lv3/5质变]", 11, GameConfig.COLOR_TEXT_SUB)
-		for i in range(weapon_slots.size()):
-			var slot: Dictionary = weapon_slots[i]
-			var s_rect := Rect2(500.0 + float(i) * 69.0, 29.0, 64.0, 30.0)
-			_draw_slot_box(c, font, s_rect, slot)
-
-		# 逃生道具三格组 [Q/E]
-		_text(c, font, Vector2(860, 25), "道具 [Space · Q/E]", 11, GameConfig.COLOR_TEXT_SUB)
-		for i in range(item_slots.size()):
-			var slot: Dictionary = item_slots[i]
-			var s_rect := Rect2(860.0 + float(i) * 69.0, 29.0, 64.0, 30.0)
-			_draw_slot_box(c, font, s_rect, slot)
-
-		# 闪避槽 [Shift]
-		_text(c, font, Vector2(1080, 34), "闪避 [Shift]", 13, GameConfig.COLOR_PLAYER_ACCENT)
-		var dash_bg := Rect2(1080, 44, 162, 12)
-		c.draw_rect(dash_bg, Color("#1f2235"))
-		c.draw_rect(Rect2(dash_bg.position, Vector2(dash_bg.size.x * (1.0 - dash_cd_ratio), dash_bg.size.y)), GameConfig.COLOR_PLAYER_ACCENT)
-		c.draw_rect(dash_bg, GameConfig.COLOR_FLOOR_BORDER, false, 1.0)
-
-		# 底部当前 Shape Up 塑形标签
-		if not shape_summary.is_empty():
-			_centered_text(c, font, Vector2(vp.x * 0.5, vp.y - 24), "SHAPE UP: " + shape_summary, 15, GameConfig.COLOR_TEXT_SUB)
-
-	# 2.5 大地图边缘箭头（最近女鬼 / 锁板 / 北墙门）+ 右下角多鬼小雷达 + 鼠标准星
-	if mode == ScreenMode.PLAYING:
-		var nearest := _find_nearest_ghost()
-		if not nearest.is_empty():
-			var is_sp: bool = bool(nearest["spawning"])
-			_draw_edge_indicator(c, font, nearest["pos"] as Vector2, GameConfig.COLOR_GHOST, "醒" if is_sp else "鬼", vp)
-		if not doors_unlocked and nav_lock_pos.x >= 0.0:
-			_draw_edge_indicator(c, font, nav_lock_pos, GameConfig.COLOR_LOCK_IDLE, "锁", vp)
-		elif doors_unlocked and not nav_doors.is_empty():
-			var door_center := Vector2(GameConfig.ROOM_RECT.get_center().x, GameConfig.ROOM_RECT.position.y)
-			_draw_edge_indicator(c, font, door_center, GameConfig.COLOR_LOCK_ACTIVE, "门", vp)
-		_draw_minimap(c, vp)
-		if weapon_type != GameConfig.WeaponType.NONE:
-			_draw_crosshair(c, c.get_local_mouse_position())
-
-	# 3. 顶部横幅短提示
+	# 3. 顶部紧凑短提示横幅
 	if mode == ScreenMode.PLAYING and banner_timer > 0.0 and not banner_text.is_empty():
-		var alpha := minf(banner_timer * 2.0, 1.0)
-		var panel := Rect2(vp.x * 0.5 - 255, 74, 510, 38)
-		c.draw_rect(panel, Color(0.06, 0.07, 0.14, 0.88 * alpha))
-		c.draw_rect(panel, Color(banner_color.r, banner_color.g, banner_color.b, alpha), false, 2.0)
-		_centered_text(c, font, Vector2(vp.x * 0.5, 99), banner_text, 18, Color(banner_color.r, banner_color.g, banner_color.b, alpha))
+		var bw := clampf(float(banner_text.length()) * 9.0 + 36.0, 190.0, 420.0)
+		var panel := Rect2(vp.x - bw - 14.0, 12.0, bw, 32.0)
+		_draw_arcade_panel(c, panel, GameConfig.COLOR_UI_SURFACE, banner_color, GameConfig.COLOR_UI_BEVEL_BOT, 3.0, 2.0, banner_color, false)
+		c.draw_rect(Rect2(panel.position.x + 5.0, panel.position.y + 7.0, 5.0, panel.size.y - 14.0), banner_color)
+		_centered_text_shadow(c, font, Vector2(panel.get_center().x + 3.0, panel.position.y + 21.0), banner_text, 12, banner_color, GameConfig.COLOR_UI_INK)
 
-	# 4. 撞门/受伤/开枪全屏闪光
+	# 4. 撞门/受伤/开枪闪光
 	if flash_alpha > 0.01:
 		c.draw_rect(Rect2(Vector2.ZERO, vp), Color(flash_color.r, flash_color.g, flash_color.b, flash_alpha))
 
-	# 5. 开始界面
+	# 5. 标题 / 胜利 / 死亡 覆盖界面
 	if mode == ScreenMode.TITLE:
-		c.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.05, 0.06, 0.12, 0.72))
-		_centered_text(c, font, Vector2(vp.x * 0.5, 212), "SHAPE UP: 逃形", 52, GameConfig.COLOR_PLAYER_ACCENT)
-		_centered_text(c, font, Vector2(vp.x * 0.5, 260), "2.5D 斜俯视轻肉鸽逃生反杀 · AI Browser Game Jam 6", 19, GameConfig.COLOR_TEXT_SUB)
-
-		var box := Rect2(vp.x * 0.5 - 310, 302, 620, 166)
-		c.draw_rect(box, GameConfig.COLOR_HUD_PANEL)
-		c.draw_rect(box, GameConfig.COLOR_FLOOR_BORDER, false, 2.0)
-		_centered_text(c, font, Vector2(vp.x * 0.5, 338), "WASD：移动   Shift：闪避   Space：道具   Q/E：切道具", 17, GameConfig.COLOR_TEXT_MAIN)
-		_centered_text(c, font, Vector2(vp.x * 0.5, 372), "鼠标左键：开火   1-5 或滚轮：切五把武器（Lv3/Lv5 质变！）", 17, GameConfig.COLOR_BARRETT)
-		_centered_text(c, font, Vector2(vp.x * 0.5, 406), "踩亮锁板 / 全灭鬼群 / 撑过 11 秒开门 · 突破 15 房通关并开放无尽！", 17, GameConfig.COLOR_LOCK_ACTIVE)
-		_centered_text(c, font, Vector2(vp.x * 0.5, 440), "武器：巴雷特 · 平底锅 · 黄金战车 · 弹跳佛珠炮 · 嘲讽纸人弹", 15, GameConfig.COLOR_TANK)
-
-		var pulse := 0.75 + absf(sin(Time.get_ticks_msec() * 0.005)) * 0.25
-		_centered_text(c, font, Vector2(vp.x * 0.5, 526), "点击屏幕或按 [Space / Enter] 立刻开逃", 24, Color(GameConfig.COLOR_TEXT_MAIN.r, GameConfig.COLOR_TEXT_MAIN.g, GameConfig.COLOR_TEXT_MAIN.b, pulse))
-
-	# 5.5 15 房通关胜利覆盖层（继续无尽 vs 纯净重开）
-	if mode == ScreenMode.VICTORY:
-		c.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.06, 0.08, 0.04, 0.80))
-		_centered_text(c, font, Vector2(vp.x * 0.5, 224), "通关达成！突破 15 房！", 48, GameConfig.COLOR_TANK)
-		_centered_text(c, font, Vector2(vp.x * 0.5, 282), "已击杀 %d 只女鬼 · 四种鬼潮全部攻破！" % kills_total, 21, GameConfig.COLOR_TEXT_MAIN)
-		_centered_text(c, font, Vector2(vp.x * 0.5, 316), "最高纪录：纯净 ROOM %d  |  继承 ROOM %d" % [best_room_pure, best_room_inherit], 16, GameConfig.COLOR_TEXT_SUB)
-		if not shape_summary.is_empty():
-			_centered_text(c, font, Vector2(vp.x * 0.5, 354), "当前成型：" + shape_summary, 17, GameConfig.COLOR_LOCK_ACTIVE)
-
-		var mouse_v := c.get_local_mouse_position()
-		var end_r := _get_gameover_keep_rect()
-		var rst_r := _get_gameover_reset_rect()
-		var hv_end := end_r.has_point(mouse_v)
-		var hv_rst := rst_r.has_point(mouse_v)
-
-		c.draw_rect(end_r, Color(0.24, 0.21, 0.06, 0.94) if hv_end else Color(0.15, 0.13, 0.05, 0.88))
-		c.draw_rect(end_r, GameConfig.COLOR_TANK, false, 3.0 if hv_end else 2.0)
-		_centered_text(c, font, Vector2(end_r.get_center().x, end_r.position.y + 32.0), "继续无尽模式 [E / Enter]", 17, GameConfig.COLOR_TANK)
-		_centered_text(c, font, Vector2(end_r.get_center().x, end_r.position.y + 56.0), "保留当前全部装备与血量冲向 ROOM 16+", 12, GameConfig.COLOR_TEXT_SUB)
-
-		c.draw_rect(rst_r, Color(0.08, 0.20, 0.26, 0.94) if hv_rst else Color(0.08, 0.12, 0.18, 0.88))
-		c.draw_rect(rst_r, GameConfig.COLOR_PLAYER_ACCENT, false, 3.0 if hv_rst else 2.0)
-		_centered_text(c, font, Vector2(rst_r.get_center().x, rst_r.position.y + 32.0), "纯净重开 [R]", 17, GameConfig.COLOR_PLAYER_ACCENT)
-		_centered_text(c, font, Vector2(rst_r.get_center().x, rst_r.position.y + 56.0), "从 ROOM 1 重新挑战", 12, GameConfig.COLOR_TEXT_SUB)
-
-	# 6. 结算界面（保留武器再战 vs 纯净重开）
-	if mode == ScreenMode.GAMEOVER:
-		c.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.08, 0.02, 0.06, 0.78))
-		_centered_text(c, font, Vector2(vp.x * 0.5, 224), "被女鬼追上了！", 48, GameConfig.COLOR_GHOST)
-		var mode_tag := "无尽" if is_endless_run else ("继承" if is_inherit_run else "纯净")
-		_centered_text(c, font, Vector2(vp.x * 0.5, 282), "[%s] 本局 ROOM %d · 击杀 %d 只女鬼" % [mode_tag, room_number, kills_total], 21, GameConfig.COLOR_TEXT_MAIN)
-		_centered_text(c, font, Vector2(vp.x * 0.5, 314), "最高纪录：纯净 ROOM %d  |  继承 ROOM %d" % [best_room_pure, best_room_inherit], 16, GameConfig.COLOR_TEXT_SUB)
-		if not keep_summary.is_empty():
-			_centered_text(c, font, Vector2(vp.x * 0.5, 354), "本局装备：" + keep_summary, 17, GameConfig.COLOR_PLAYER_ACCENT)
-		_centered_text(c, font, Vector2(vp.x * 0.5, 386), "选择下一局方式（0.45s 防误触保护）：" if _panel_lock_timer > 0.0 else "选择下一局重新出发方式：", 14, GameConfig.COLOR_TEXT_SUB)
-
-		var mouse_p := c.get_local_mouse_position()
-		var keep_r := _get_gameover_keep_rect()
-		var reset_r := _get_gameover_reset_rect()
-		var hover_keep := keep_r.has_point(mouse_p) and can_keep_loadout
-		var hover_reset := reset_r.has_point(mouse_p)
-
-		# 左按钮：保留武器再战
-		var keep_col := GameConfig.COLOR_TANK if can_keep_loadout else Color("#4a4f66")
-		var keep_bg := Color(0.26, 0.22, 0.07, 0.94) if hover_keep else Color(0.16, 0.14, 0.06, 0.88)
-		if not can_keep_loadout:
-			keep_bg = Color(0.10, 0.11, 0.16, 0.72)
-		c.draw_rect(keep_r, keep_bg)
-		c.draw_rect(keep_r, keep_col, false, 3.0 if hover_keep else 2.0)
-		_centered_text(c, font, Vector2(keep_r.get_center().x, keep_r.position.y + 32.0), "保留武器再战 [E / Enter]" if can_keep_loadout else "保留武器再战（无额外装备）", 17, keep_col)
-		_centered_text(c, font, Vector2(keep_r.get_center().x, keep_r.position.y + 56.0), "从 ROOM 1 带全部武器与道具等级出发" if can_keep_loadout else "本局尚未获得新武器或升级", 12, GameConfig.COLOR_TEXT_SUB)
-
-		# 右按钮：纯净重开
-		var reset_col := GameConfig.COLOR_PLAYER_ACCENT
-		var reset_bg := Color(0.08, 0.20, 0.26, 0.94) if hover_reset else Color(0.08, 0.12, 0.18, 0.88)
-		c.draw_rect(reset_r, reset_bg)
-		c.draw_rect(reset_r, reset_col, false, 3.0 if hover_reset else 2.0)
-		_centered_text(c, font, Vector2(reset_r.get_center().x, reset_r.position.y + 32.0), "不保留 · 纯净重开 [R]", 17, reset_col)
-		_centered_text(c, font, Vector2(reset_r.get_center().x, reset_r.position.y + 56.0), "清空武器，仅保留弹簧鞋 Lv1 硬核重开", 12, GameConfig.COLOR_TEXT_SUB)
+		_draw_title_screen(c, font, vp, mouse_pos)
+	elif mode == ScreenMode.VICTORY:
+		_draw_outcome_modal(c, font, vp, mouse_pos, true)
+	elif mode == ScreenMode.GAMEOVER:
+		_draw_outcome_modal(c, font, vp, mouse_pos, false)
 
 
-func _draw_slot_box(c: Control, font: Font, rect: Rect2, slot: Dictionary) -> void:
-	var level: int = int(slot["level"])
-	var active: bool = bool(slot["active"])
-	var cd_ratio: float = clampf(float(slot["cd_ratio"]), 0.0, 1.0)
-	var col: Color = slot["color"]
-	var label: String = str(slot["label"])
+# ------------------------------------------------------------------------------
+# 左上角 HUD 集群：R1/15 徽章 + 像素红心 HP + 鬼数牌 + KO/MODE 牌 + 8 段门锁进度条
+# ------------------------------------------------------------------------------
+func _draw_top_left_cluster(c: Control, font: Font) -> void:
+	# 房间号金铜牌
+	var room_rect := Rect2(20.0, 16.0, 114.0, 42.0)
+	var room_is_final := room_number == GameConfig.VICTORY_ROOM_COUNT and not is_endless_run
+	var r_bg := GameConfig.COLOR_UI_GOLD if not is_endless_run else GameConfig.COLOR_GHOST_BLINKER
+	var r_top := GameConfig.COLOR_UI_GOLD_TOP if not is_endless_run else GameConfig.COLOR_TEXT_MAIN
+	var r_bot := GameConfig.COLOR_UI_GOLD_BOT if not is_endless_run else GameConfig.COLOR_UI_BEVEL_BOT
+	_draw_arcade_panel(c, room_rect, r_bg, r_top, r_bot, 4.0, 3.0, GameConfig.COLOR_UI_INK, false)
+	var room_txt := ("INF R%d" % room_number) if is_endless_run else ("R%d/%d" % [room_number, GameConfig.VICTORY_ROOM_COUNT])
+	var r_txt_col := GameConfig.COLOR_UI_INK
+	if room_is_final and int(Time.get_ticks_msec() / 220) % 2 == 0:
+		r_txt_col = GameConfig.COLOR_UI_CRIMSON_BOT
+	_centered_text(c, font, Vector2(room_rect.get_center().x, room_rect.position.y + 27.0), room_txt, 17, r_txt_col)
+
+	# 像素红心 HP 面板
+	var shown_max := clampi(max_hp, 1, 8)
+	var heart_step := 23.0
+	var hp_w := 24.0 + float(shown_max) * heart_step + 44.0
+	var hp_rect := Rect2(144.0, 16.0, hp_w, 42.0)
+	_draw_arcade_panel(c, hp_rect, GameConfig.COLOR_UI_SURFACE, GameConfig.COLOR_UI_BEVEL_TOP, GameConfig.COLOR_UI_BEVEL_BOT, 4.0, 3.0, GameConfig.COLOR_UI_BEVEL_TOP, true)
+	for i in range(shown_max):
+		var filled := i < hp
+		var hpos := Vector2(hp_rect.position.x + 12.0 + float(i) * heart_step, hp_rect.position.y + 12.0)
+		_draw_pixel_heart(c, hpos, filled, tank_active)
+	_text_shadow(c, font, Vector2(hp_rect.end.x - 42.0, hp_rect.position.y + 26.0), "%d/%d" % [hp, max_hp], 13, GameConfig.COLOR_UI_GOLD if tank_active else GameConfig.COLOR_TEXT_MAIN, GameConfig.COLOR_UI_INK)
+
+	# 鬼数绯红警报徽章
+	var g_x := hp_rect.end.x + 10.0
+	var g_rect := Rect2(g_x, 16.0, 114.0, 42.0)
+	_draw_arcade_panel(c, g_rect, GameConfig.COLOR_UI_CRIMSON, GameConfig.COLOR_UI_CRIMSON_TOP, GameConfig.COLOR_UI_CRIMSON_BOT, 4.0, 3.0, GameConfig.COLOR_UI_INK, false)
+	var ghost_pal := {
+		"K": GameConfig.COLOR_UI_INK,
+		"W": GameConfig.COLOR_TEXT_MAIN,
+		"E": GameConfig.COLOR_UI_INK,
+	}
+	_draw_pixel_sprite(c, Vector2(g_rect.position.x + 10.0, g_rect.position.y + 12.0), 2.3, ICON_GHOST, ghost_pal)
+	_text(c, font, Vector2(g_rect.position.x + 34.0, g_rect.position.y + 26.0), "G×%d L%d" % [ghost_alive_count, ghost_level], 13, GameConfig.COLOR_UI_INK)
+
+	# KO & 模式小徽章
+	var ko_rect := Rect2(g_rect.end.x + 10.0, 16.0, 118.0, 42.0)
+	var m_col := GameConfig.COLOR_UI_GOLD if is_inherit_run else GameConfig.COLOR_UI_CYAN
+	_draw_arcade_panel(c, ko_rect, GameConfig.COLOR_UI_SURFACE, m_col, GameConfig.COLOR_UI_BEVEL_BOT, 4.0, 3.0, m_col, false)
+	_centered_text_shadow(c, font, Vector2(ko_rect.get_center().x, ko_rect.position.y + 19.0), "KO %d" % kills_total, 13, GameConfig.COLOR_TEXT_MAIN, GameConfig.COLOR_UI_INK)
+	var mode_lbl := "ENDLESS" if is_endless_run else ("KEEP" if is_inherit_run else "PURE")
+	_centered_text(c, font, Vector2(ko_rect.get_center().x, ko_rect.position.y + 34.0), mode_lbl, 10, m_col)
+
+	# 第二行：紧凑门锁进度条
+	var door_rect := Rect2(20.0, 66.0, 356.0, 28.0)
+	var d_top := GameConfig.COLOR_UI_READY if doors_unlocked else GameConfig.COLOR_UI_BEVEL_TOP
+	_draw_arcade_panel(c, door_rect, GameConfig.COLOR_UI_SURFACE, d_top, GameConfig.COLOR_UI_BEVEL_BOT, 3.0, 3.0, d_top, false)
+	var lock_pal := {
+		"G": GameConfig.COLOR_UI_GOLD,
+		"O": GameConfig.COLOR_UI_READY,
+		"K": GameConfig.COLOR_UI_INK,
+	}
+	_draw_pixel_sprite(c, Vector2(door_rect.position.x + 10.0, door_rect.position.y + 6.0), 2.0, ICON_LOCK_OPEN if doors_unlocked else ICON_LOCK_CLOSED, lock_pal)
+	_text(c, font, Vector2(door_rect.position.x + 32.0, door_rect.position.y + 19.0), "DOOR", 11, GameConfig.COLOR_TEXT_SUB)
+	var prog := 1.0 if doors_unlocked else clampf(1.0 - unlock_timer / maxf(GameConfig.ROOM_UNLOCK_FALLBACK_TIME, 0.1), 0.0, 1.0)
+	var bar_rect := Rect2(door_rect.position.x + 76.0, door_rect.position.y + 6.0, 198.0, 16.0)
+	_draw_segmented_bar(c, bar_rect, 8, prog, GameConfig.COLOR_UI_READY if doors_unlocked else GameConfig.COLOR_UI_CYAN, GameConfig.COLOR_UI_GOLD)
+	var status_txt := "OPEN!" if doors_unlocked else ("%.1fs" % unlock_timer)
+	var status_col := GameConfig.COLOR_UI_READY if doors_unlocked else GameConfig.COLOR_UI_GOLD
+	if doors_unlocked and int(Time.get_ticks_msec() / 220) % 2 == 0:
+		status_col = GameConfig.COLOR_TEXT_MAIN
+	_text_shadow(c, font, Vector2(bar_rect.end.x + 10.0, door_rect.position.y + 19.0), status_txt, 12, status_col, GameConfig.COLOR_UI_INK)
+
+
+# ------------------------------------------------------------------------------
+# 底部左下：超紧凑 3 格武器条（高仅 68px，解放下半屏战斗视野！）
+# ------------------------------------------------------------------------------
+func _draw_weapon_dock(c: Control, font: Font, mouse_pos: Vector2) -> void:
+	var dock := Rect2(14.0, 640.0, 282.0, 68.0)
+	_draw_arcade_panel(c, dock, GameConfig.COLOR_UI_SURFACE, GameConfig.COLOR_UI_BEVEL_TOP, GameConfig.COLOR_UI_BEVEL_BOT, 3.0, 2.0, GameConfig.COLOR_UI_BEVEL_TOP, false)
+
+	var slot_w := 86.0
+	var slot_h := 56.0
+	var gap := 6.0
+	var start_x := dock.position.x + 6.0
+	var start_y := dock.position.y + 6.0
+
+	for i in range(weapon_slots.size()):
+		var slot: Dictionary = weapon_slots[i]
+		var srect := Rect2(start_x + float(i) * (slot_w + gap), start_y, slot_w, slot_h)
+		_draw_weapon_slot_card(c, font, srect, slot, i + 1, srect.has_point(mouse_pos))
+
+
+func _draw_weapon_slot_card(c: Control, font: Font, base_rect: Rect2, slot: Dictionary, idx: int, hovered: bool) -> void:
+	var level: int = int(slot.get("level", 0))
+	var active: bool = bool(slot.get("active", false))
+	var cd_ratio: float = clampf(float(slot.get("cd_ratio", 0.0)), 0.0, 1.0)
+	var cd_left: float = float(slot.get("cd_left", 0.0))
+	var tank_on: bool = bool(slot.get("tank_on", false))
+	var col: Color = slot.get("color", GameConfig.COLOR_TEXT_SUB)
+	var bot_col: Color = slot.get("bevel_bot", GameConfig.COLOR_UI_BEVEL_BOT)
+	var icon_path: String = str(slot.get("icon_path", ""))
+	var mini_scale := 1.05 if idx == 1 else (1.2 if idx == 2 else 0.62)
 
 	if level <= 0:
-		c.draw_rect(rect, Color(0.10, 0.11, 0.18, 0.65))
-		c.draw_rect(rect, Color(0.28, 0.30, 0.44, 0.55), false, 1.0)
-		_centered_text(c, font, rect.get_center() + Vector2(0, 4.5), label, 12, Color(0.45, 0.48, 0.62, 0.7))
+		_draw_well(c, base_rect, GameConfig.COLOR_UI_WELL)
+		_text(c, font, Vector2(base_rect.position.x + 5.0, base_rect.position.y + 13.0), "[%d]" % idx, 9, GameConfig.COLOR_TEXT_SUB)
+		if not icon_path.is_empty():
+			SpriteAtlas.draw_centered_sprite(c, icon_path, base_rect.get_center() + Vector2(0, 2.0), mini_scale, 0.0, false, Color(0.28, 0.30, 0.45, 0.35))
 		return
 
-	var bg := Color(col.r * 0.24, col.g * 0.24, col.b * 0.24, 0.92) if active else Color("#181b2c")
-	c.draw_rect(rect, bg)
+	var lift := Vector2(0.0, -2.0) if active else (Vector2(0.0, -1.0) if hovered else Vector2.ZERO)
+	var r := Rect2(base_rect.position + lift, base_rect.size)
+	var bg := GameConfig.COLOR_UI_SURFACE_ALT if active else GameConfig.COLOR_UI_SURFACE
+	var top_b := col if active else Color(col.r * 0.72, col.g * 0.72, col.b * 0.72, 1.0)
+	_draw_arcade_panel(c, r, bg, top_b, bot_col, 2.0, 2.0, col, false)
 
-	# 独立冷却进度遮罩（从右向左消退，剩余冷却越暗）
+	# 顶部左键帽 [1-3] + 右等级 Lv3+/Lv5*
+	var key_r := Rect2(r.position.x + 4.0, r.position.y + 4.0, 18.0, 13.0)
+	c.draw_rect(key_r, col)
+	c.draw_rect(key_r, GameConfig.COLOR_UI_INK, false, 1.5)
+	_centered_text(c, font, Vector2(key_r.get_center().x, key_r.position.y + 10.0), str(idx), 9, GameConfig.COLOR_UI_INK)
+
+	var evo := "*" if level >= 5 else ("+" if level >= 3 else "")
+	_right_text(c, font, Vector2(r.end.x - 5.0, r.position.y + 14.0), "L%d%s" % [level, evo], 9, GameConfig.COLOR_UI_GOLD if level >= 3 else GameConfig.COLOR_TEXT_MAIN)
+
+	# 中间紧凑像素武器图标
+	var icon_mod := Color.WHITE if (active or cd_ratio <= 0.01 or tank_on) else Color(0.62, 0.65, 0.78, 0.90)
+	if not icon_path.is_empty():
+		SpriteAtlas.draw_centered_sprite(c, icon_path, Vector2(r.position.x + 30.0, r.position.y + 34.0), mini_scale, 0.0, false, icon_mod)
+
+	# 右下极简状态文字 + 冷却遮罩
+	if cd_ratio > 0.01 and not tank_on:
+		_draw_diagonal_cooldown_mask(c, Rect2(r.position.x + 2.0, r.position.y + 18.0, r.size.x - 4.0, r.size.y - 24.0), cd_ratio)
+	var state_txt := "ON!" if tank_on else (("%.1f" % cd_left) if cd_ratio > 0.01 else "RDY")
+	var state_col := GameConfig.COLOR_UI_GOLD if tank_on else (GameConfig.COLOR_UI_CRIMSON if cd_ratio > 0.01 else GameConfig.COLOR_UI_READY)
+	_right_text(c, font, Vector2(r.end.x - 5.0, r.end.y - 9.0), state_txt, 9, state_col)
+
+	var bar_bg := Rect2(r.position.x + 4.0, r.end.y - 6.0, r.size.x - 8.0, 3.0)
+	c.draw_rect(bar_bg, GameConfig.COLOR_UI_WELL)
+	c.draw_rect(Rect2(bar_bg.position, Vector2(bar_bg.size.x * (1.0 if tank_on else (1.0 - cd_ratio)), bar_bg.size.y)), GameConfig.COLOR_UI_GOLD if tank_on else col)
+
+
+# ------------------------------------------------------------------------------
+# 底部中左：超紧凑 3 格逃生道具条 + DASH 细槽（高仅 68px，移除悬浮 BUILD 条）
+# ------------------------------------------------------------------------------
+func _draw_escape_dock(c: Control, font: Font) -> void:
+	var dock := Rect2(308.0, 640.0, 260.0, 68.0)
+	_draw_arcade_panel(c, dock, GameConfig.COLOR_UI_SURFACE, GameConfig.COLOR_UI_BEVEL_TOP, GameConfig.COLOR_UI_BEVEL_BOT, 3.0, 2.0, GameConfig.COLOR_UI_BEVEL_TOP, false)
+
+	var slot_w := 78.0
+	var slot_h := 40.0
+	var gap := 7.0
+	var sx := dock.position.x + 6.0
+	var sy := dock.position.y + 6.0
+	for i in range(item_slots.size()):
+		var slot: Dictionary = item_slots[i]
+		var r := Rect2(sx + float(i) * (slot_w + gap), sy, slot_w, slot_h)
+		_draw_item_slot_card(c, font, r, slot)
+
+	# 底部超薄 DASH [SHIFT] 分段能量条
+	var dy := dock.end.y - 17.0
+	_text(c, font, Vector2(dock.position.x + 7.0, dy + 10.0), "DASH", 9, GameConfig.COLOR_UI_GOLD)
+	var dash_bar := Rect2(dock.position.x + 42.0, dy, 166.0, 12.0)
+	_draw_segmented_bar(c, dash_bar, 5, 1.0 - dash_cd_ratio, GameConfig.COLOR_UI_CYAN, GameConfig.COLOR_UI_READY)
+	_right_text(c, font, Vector2(dock.end.x - 7.0, dy + 10.0), "SHIFT", 9, GameConfig.COLOR_TEXT_SUB)
+
+
+func _draw_item_slot_card(c: Control, font: Font, r: Rect2, slot: Dictionary) -> void:
+	var level: int = int(slot.get("level", 0))
+	var active: bool = bool(slot.get("active", false))
+	var cd_ratio: float = clampf(float(slot.get("cd_ratio", 0.0)), 0.0, 1.0)
+	var cd_left: float = float(slot.get("cd_left", 0.0))
+	var col: Color = slot.get("color", GameConfig.COLOR_TEXT_SUB)
+	var bot_col: Color = slot.get("bevel_bot", GameConfig.COLOR_UI_BEVEL_BOT)
+	var code: String = str(slot.get("label", "SPR"))
+
+	if level <= 0:
+		_draw_well(c, r, GameConfig.COLOR_UI_WELL)
+		_centered_text(c, font, Vector2(r.get_center().x, r.get_center().y + 3.0), code, 9, Color(GameConfig.COLOR_TEXT_SUB.r, GameConfig.COLOR_TEXT_SUB.g, GameConfig.COLOR_TEXT_SUB.b, 0.45))
+		return
+
+	_draw_arcade_panel(c, r, GameConfig.COLOR_UI_SURFACE_ALT if active else GameConfig.COLOR_UI_SURFACE, col if active else GameConfig.COLOR_UI_BEVEL_TOP, bot_col, 2.0, 2.0, col, false)
+
+	# 左侧点阵像素小图标（2px 方点）
+	var ipos := Vector2(r.position.x + 8.0, r.position.y + 11.0)
+	match code:
+		"SPR":
+			_draw_pixel_sprite(c, ipos, 2.0, ICON_SPRING, {
+				"C": GameConfig.COLOR_UI_CYAN,
+				"L": GameConfig.COLOR_UI_CYAN_TOP,
+				"W": GameConfig.COLOR_TEXT_MAIN,
+				"S": GameConfig.COLOR_UI_BEVEL_TOP,
+				"K": GameConfig.COLOR_UI_INK,
+			})
+		"JET":
+			_draw_pixel_sprite(c, ipos, 2.0, ICON_JETPACK, {
+				"G": GameConfig.COLOR_UI_GOLD,
+				"W": GameConfig.COLOR_UI_GOLD_TOP,
+				"S": GameConfig.COLOR_UI_BEVEL_TOP,
+				"F": GameConfig.COLOR_BARRETT,
+				"O": GameConfig.COLOR_UI_CRIMSON,
+				"Y": GameConfig.COLOR_UI_GOLD,
+			})
+		"ICE":
+			_draw_pixel_sprite(c, ipos, 2.0, ICON_FREEZE, {
+				"W": GameConfig.COLOR_TEXT_MAIN,
+				"C": GameConfig.COLOR_UI_CYAN,
+			})
+
+	_right_text(c, font, Vector2(r.end.x - 5.0, r.position.y + 14.0), "L%d" % level, 9, GameConfig.COLOR_UI_GOLD if active else GameConfig.COLOR_TEXT_SUB)
 	if cd_ratio > 0.01:
-		c.draw_rect(Rect2(rect.position, Vector2(rect.size.x * cd_ratio, rect.size.y)), Color(0.03, 0.03, 0.07, 0.64))
-	# 底部就绪能量条
-	c.draw_rect(Rect2(rect.position.x, rect.end.y - 3.5, rect.size.x * (1.0 - cd_ratio), 3.5), col)
-
-	c.draw_rect(rect, col if active else Color(col.r, col.g, col.b, 0.48), false, 2.4 if active else 1.2)
-	var evo_mark := "★" if level >= 5 else ("+" if level >= 3 else "")
-	var txt_col := GameConfig.COLOR_TANK if (level >= 3 and active) else (GameConfig.COLOR_TEXT_MAIN if (active or cd_ratio <= 0.01) else GameConfig.COLOR_TEXT_SUB)
-	_centered_text(c, font, rect.get_center() + Vector2(0, 2.0), "%s%s Lv%d" % [label, evo_mark, level], 10, txt_col)
+		_draw_diagonal_cooldown_mask(c, Rect2(r.position.x + 2.0, r.position.y + 2.0, r.size.x - 4.0, r.size.y - 4.0), cd_ratio)
+	_right_text(c, font, Vector2(r.end.x - 5.0, r.end.y - 7.0), ("%.1f" % cd_left) if cd_ratio > 0.01 else code, 9, GameConfig.COLOR_UI_CRIMSON if cd_ratio > 0.01 else (col if active else GameConfig.COLOR_TEXT_MAIN))
 
 
-func _find_nearest_ghost() -> Dictionary:
-	var best: Dictionary = {}
-	var best_d := 999999.0
-	for g in nav_ghosts:
-		var d := nav_player_pos.distance_to(g["pos"] as Vector2)
-		if d < best_d:
-			best_d = d
-			best = g
-	return best
+# ------------------------------------------------------------------------------
+# 底部右下：迷你铆钉雷达（面积缩小 >55%，解放右下方战斗空间）
+# ------------------------------------------------------------------------------
+func _draw_minimap_panel(c: Control, font: Font, vp: Vector2) -> void:
+	var mw := 158.0
+	var mh := 82.0
+	var outer := Rect2(vp.x - mw - 28.0, vp.y - mh - 36.0, mw + 14.0, mh + 26.0)
+	_draw_arcade_panel(c, outer, GameConfig.COLOR_UI_SURFACE, GameConfig.COLOR_UI_BEVEL_TOP, GameConfig.COLOR_UI_BEVEL_BOT, 3.0, 2.0, GameConfig.COLOR_UI_CYAN, false)
 
+	_text(c, font, Vector2(outer.position.x + 7.0, outer.position.y + 14.0), "RADAR", 9, GameConfig.COLOR_UI_CYAN)
+	var m_lbl := map_name if map_name.length() <= 14 else map_name.substr(0, 13) + "."
+	_right_text(c, font, Vector2(outer.end.x - 7.0, outer.position.y + 14.0), m_lbl, 8, GameConfig.COLOR_UI_GOLD)
 
-func _draw_crosshair(c: Control, pos: Vector2) -> void:
-	var col := GameConfig.get_weapon_color(weapon_type)
-	var ready := weapon_cd_ratio <= 0.01
-	col.a = 0.92 if ready else 0.42
-	var r := 12.0 if ready else 16.0
-	c.draw_arc(pos, r, 0.0, TAU, 20, col, 2.0)
-	c.draw_line(pos + Vector2(-r - 5, 0), pos + Vector2(-4, 0), col, 2.0)
-	c.draw_line(pos + Vector2(4, 0), pos + Vector2(r + 5, 0), col, 2.0)
-	c.draw_line(pos + Vector2(0, -r - 5), pos + Vector2(0, -4), col, 2.0)
-	c.draw_line(pos + Vector2(0, 4), pos + Vector2(0, r + 5), col, 2.0)
+	var well := Rect2(outer.position.x + 7.0, outer.position.y + 19.0, mw, mh)
+	_draw_well(c, well, GameConfig.COLOR_UI_WELL)
 
-
-func _draw_edge_indicator(c: Control, font: Font, target_world: Vector2, color: Color, label: String, vp: Vector2) -> void:
-	var half_view := vp * 0.5 / GameConfig.CAMERA_ZOOM
-	var rel := target_world - nav_camera_center
-	if absf(rel.x) < half_view.x - 44.0 and absf(rel.y) < half_view.y - 76.0:
-		return
-	var dir := rel.normalized()
-	var margin_x := vp.x * 0.5 - 46.0
-	var margin_y := vp.y * 0.5 - 88.0
-	var tx := margin_x / maxf(absf(dir.x), 0.001)
-	var ty := margin_y / maxf(absf(dir.y), 0.001)
-	var t := minf(tx, ty)
-	var screen_p := Vector2(vp.x * 0.5, vp.y * 0.5 + 14.0) + dir * t
-	screen_p.x = clampf(screen_p.x, 42.0, vp.x - 42.0)
-	screen_p.y = clampf(screen_p.y, 82.0, vp.y - 42.0)
-
-	var perp := Vector2(-dir.y, dir.x)
-	c.draw_colored_polygon(PackedVector2Array([
-		screen_p + dir * 18.0,
-		screen_p - dir * 8.0 + perp * 11.0,
-		screen_p - dir * 8.0 - perp * 11.0,
-	]), color)
-	c.draw_circle(screen_p - dir * 12.0, 11.0, Color(0.06, 0.07, 0.14, 0.88))
-	_centered_text(c, font, screen_p - dir * 12.0 + Vector2(0, 4.5), label, 12, color)
-
-
-func _draw_minimap(c: Control, vp: Vector2) -> void:
-	var ms := GameConfig.MINIMAP_SIZE
-	var rect := Rect2(vp.x - ms.x - 20.0, vp.y - ms.y - 20.0, ms.x, ms.y)
 	var room := GameConfig.ROOM_RECT
-	var scale_v := Vector2(ms.x / room.size.x, ms.y / room.size.y)
-
-	c.draw_rect(rect, Color(0.06, 0.07, 0.14, 0.82))
-	c.draw_rect(rect, GameConfig.COLOR_FLOOR_BORDER, false, 1.5)
+	var scale_v := Vector2(mw / room.size.x, mh / room.size.y)
 
 	for obs in nav_obstacles:
-		var ox := rect.position.x + (obs.position.x - room.position.x) * scale_v.x
-		var oy := rect.position.y + (obs.position.y - room.position.y) * scale_v.y
-		c.draw_rect(Rect2(ox, oy, obs.size.x * scale_v.x, obs.size.y * scale_v.y), Color(0.35, 0.39, 0.58, 0.72))
+		var ox := well.position.x + (obs.position.x - room.position.x) * scale_v.x
+		var oy := well.position.y + (obs.position.y - room.position.y) * scale_v.y
+		c.draw_rect(Rect2(ox, oy, maxf(obs.size.x * scale_v.x, 2.0), maxf(obs.size.y * scale_v.y, 2.0)), GameConfig.COLOR_UI_BEVEL_TOP)
 
 	for sp in nav_springs:
 		var p: Vector2 = sp["pos"]
-		c.draw_circle(rect.position + (p - room.position) * scale_v, 2.2, GameConfig.COLOR_SPRING)
+		var mp := well.position + (p - room.position) * scale_v
+		c.draw_rect(Rect2(mp - Vector2(1.5, 1.5), Vector2(3, 3)), GameConfig.COLOR_SPRING)
 
 	for pk in nav_pickups:
 		if bool(pk["taken"]):
 			continue
 		var p: Vector2 = pk["pos"]
+		var mp := well.position + (p - room.position) * scale_v
 		var is_w: bool = str(pk.get("kind", "item")) == "weapon"
 		var col := GameConfig.get_weapon_color(int(pk["weapon"])) if is_w else GameConfig.get_item_color(int(pk["item"]))
-		c.draw_circle(rect.position + (p - room.position) * scale_v, 3.2 if is_w else 2.5, col)
+		c.draw_rect(Rect2(mp - Vector2(2, 2), Vector2(4, 4)), col)
 
 	for door in nav_doors:
-		var dx := rect.position.x + (float(door["center_x"]) - room.position.x) * scale_v.x
+		var dp: Vector2 = door.get("pos", Vector2(float(door.get("center_x", room.get_center().x)), room.position.y))
+		var mp := well.position + (dp - room.position) * scale_v
 		var meta := GameConfig.get_door_meta(int(door["type"]))
 		var dc: Color = meta["color"] if doors_unlocked else GameConfig.COLOR_DOOR_LOCKED
-		c.draw_rect(Rect2(dx - 7.0, rect.position.y - 1.5, 14.0, 5.0), dc)
+		c.draw_rect(Rect2(mp.x - 4.0, mp.y - 3.0, 8.0, 6.0), dc)
 
 	if not doors_unlocked and nav_lock_pos.x >= 0.0:
-		c.draw_circle(rect.position + (nav_lock_pos - room.position) * scale_v, 4.0, GameConfig.COLOR_LOCK_IDLE)
+		var lp := well.position + (nav_lock_pos - room.position) * scale_v
+		c.draw_rect(Rect2(lp - Vector2(3, 3), Vector2(6, 6)), GameConfig.COLOR_UI_GOLD)
 
 	for g in nav_ghosts:
-		var gp := rect.position + ((g["pos"] as Vector2) - room.position) * scale_v
+		var gp := well.position + ((g["pos"] as Vector2) - room.position) * scale_v
 		var gtype: int = int(g.get("type", GameConfig.GhostType.WRAITH))
 		var g_col := GameConfig.COLOR_GHOST_FLEE if bool(g["flee"]) else GameConfig.get_ghost_type_color(gtype)
 		if bool(g["spawning"]):
 			g_col.a = 0.45 + absf(sin(Time.get_ticks_msec() * 0.015)) * 0.5
-		var rad := 5.4 if gtype == GameConfig.GhostType.BRUTE else (3.3 if gtype == GameConfig.GhostType.SPLITTER else 4.3)
-		c.draw_circle(gp, rad, g_col)
+		var s := 6.0 if gtype == GameConfig.GhostType.BRUTE else 5.0
+		c.draw_rect(Rect2(gp - Vector2(s * 0.5, s * 0.5), Vector2(s, s)), g_col)
 
-	var pp := rect.position + (nav_player_pos - room.position) * scale_v
-	c.draw_circle(pp, 4.2, GameConfig.COLOR_TANK if tank_active else GameConfig.COLOR_PLAYER_ACCENT)
+	var pp := well.position + (nav_player_pos - room.position) * scale_v
+	c.draw_rect(Rect2(pp - Vector2(3, 3), Vector2(6, 6)), GameConfig.COLOR_UI_GOLD if tank_active else GameConfig.COLOR_UI_CYAN)
+
+
+# ------------------------------------------------------------------------------
+# 起承转合：切房硬边街机幕帘拉开 + 简洁章节标题牌（2.0s 自动收起）
+# ------------------------------------------------------------------------------
+func _draw_stage_intro(c: Control, font: Font, vp: Vector2) -> void:
+	var elapsed := _intro_duration - _intro_timer
+	# 前 0.48s 左右硬边像素幕帘向两侧拉开
+	if elapsed < 0.48:
+		var open_t := clampf(elapsed / 0.48, 0.0, 1.0)
+		var curtain_w := vp.x * 0.5 * (1.0 - open_t * open_t)
+		if curtain_w > 2.0:
+			c.draw_rect(Rect2(0.0, 0.0, curtain_w, vp.y), GameConfig.COLOR_UI_INK)
+			c.draw_rect(Rect2(vp.x - curtain_w, 0.0, curtain_w, vp.y), GameConfig.COLOR_UI_INK)
+			c.draw_rect(Rect2(curtain_w - 4.0, 0.0, 4.0, vp.y), GameConfig.COLOR_UI_GOLD)
+			c.draw_rect(Rect2(vp.x - curtain_w, 0.0, 4.0, vp.y), GameConfig.COLOR_UI_GOLD)
+
+	# 顶部居中简洁章节牌（0.2s 弹出，1.6s 后上收）
+	var card_alpha := clampf(minf(elapsed * 4.0, _intro_timer * 2.5), 0.0, 1.0)
+	if card_alpha > 0.05:
+		var cw := clampf(float(_intro_title.length()) * 13.0 + 48.0, 340.0, 560.0)
+		var slide_y := lerpf(-44.0, 82.0, card_alpha)
+		var card := Rect2(vp.x * 0.5 - cw * 0.5, slide_y, cw, 54.0)
+		_draw_arcade_panel(c, card, GameConfig.COLOR_UI_SURFACE, GameConfig.COLOR_UI_GOLD, GameConfig.COLOR_UI_GOLD_BOT, 4.0, 3.0, GameConfig.COLOR_UI_GOLD, true)
+		_centered_text_shadow(c, font, Vector2(card.get_center().x, card.position.y + 24.0), _intro_title, 18, GameConfig.COLOR_UI_GOLD, GameConfig.COLOR_UI_INK)
+		_centered_text(c, font, Vector2(card.get_center().x, card.position.y + 42.0), _intro_sub, 10, GameConfig.COLOR_TEXT_SUB)
+
+
+# ------------------------------------------------------------------------------
+# 街机标题画面 TITLE（重金属大匾额 + PLAY NOW 大按钮 + 立体键帽图例）
+# ------------------------------------------------------------------------------
+func _draw_title_screen(c: Control, font: Font, vp: Vector2, mouse_pos: Vector2) -> void:
+	# 适度透出实时像素迷宫背景，营造复古街机待机演示画面感
+	c.draw_rect(Rect2(Vector2.ZERO, vp), Color(GameConfig.COLOR_UI_SURFACE.r, GameConfig.COLOR_UI_SURFACE.g, GameConfig.COLOR_UI_SURFACE.b, 0.72))
+	var step := 64.0
+	var gx := 0.0
+	while gx < vp.x:
+		c.draw_line(Vector2(gx, 0), Vector2(gx, vp.y), Color(GameConfig.COLOR_UI_GRID.r, GameConfig.COLOR_UI_GRID.g, GameConfig.COLOR_UI_GRID.b, 0.45), 1.0)
+		gx += step
+	var gy := 0.0
+	while gy < vp.y:
+		c.draw_line(Vector2(0, gy), Vector2(vp.x, gy), Color(GameConfig.COLOR_UI_GRID.r, GameConfig.COLOR_UI_GRID.g, GameConfig.COLOR_UI_GRID.b, 0.45), 1.0)
+		gy += step
+
+	# 顶部机台遥测条
+	var fps_bar := Rect2(24.0, 20.0, 210.0, 34.0)
+	_draw_arcade_panel(c, fps_bar, GameConfig.COLOR_UI_SURFACE_ALT, GameConfig.COLOR_UI_BEVEL_TOP, GameConfig.COLOR_UI_BEVEL_BOT, 3.0, 3.0, GameConfig.COLOR_UI_BEVEL_TOP, false)
+	c.draw_rect(Rect2(fps_bar.position.x + 12.0, fps_bar.position.y + 12.0, 10.0, 10.0), GameConfig.COLOR_UI_READY)
+	c.draw_rect(Rect2(fps_bar.position.x + 12.0, fps_bar.position.y + 12.0, 10.0, 10.0), GameConfig.COLOR_UI_INK, false, 1.5)
+	_text(c, font, Vector2(fps_bar.position.x + 30.0, fps_bar.position.y + 22.0), "1280x720 · 60FPS", 12, GameConfig.COLOR_TEXT_MAIN)
+
+	var hi_bar := Rect2(vp.x - 364.0, 20.0, 340.0, 34.0)
+	_draw_arcade_panel(c, hi_bar, GameConfig.COLOR_UI_SURFACE_ALT, GameConfig.COLOR_UI_BEVEL_TOP, GameConfig.COLOR_UI_BEVEL_BOT, 3.0, 3.0, GameConfig.COLOR_UI_BEVEL_TOP, false)
+	_centered_text(c, font, Vector2(hi_bar.get_center().x, hi_bar.position.y + 22.0), "BEST PURE R%d  |  KEEP R%d  |  CREDIT 01" % [best_room_pure, best_room_inherit], 11, GameConfig.COLOR_UI_GOLD)
+
+	# 中央重金属大匾额
+	var plaque := Rect2(vp.x * 0.5 - 430.0, 140.0, 860.0, 250.0)
+	_draw_arcade_panel(c, plaque, GameConfig.COLOR_UI_SURFACE, GameConfig.COLOR_UI_BEVEL_TOP, GameConfig.COLOR_UI_BEVEL_BOT, 8.0, 4.0, GameConfig.COLOR_UI_GOLD, true)
+
+	# 顶徽章行：像素鬼 + 青色招牌 + 巴雷特剪影
+	var tag_r := Rect2(plaque.get_center().x - 165.0, plaque.position.y + 28.0, 330.0, 30.0)
+	_draw_arcade_panel(c, tag_r, GameConfig.COLOR_UI_CYAN, GameConfig.COLOR_UI_CYAN_TOP, GameConfig.COLOR_UI_CYAN_BOT, 3.0, 3.0, GameConfig.COLOR_UI_INK, false)
+	_centered_text(c, font, Vector2(tag_r.get_center().x, tag_r.position.y + 20.0), "ROGUELITE CHASE & COUNTER", 12, GameConfig.COLOR_UI_INK)
+	_draw_pixel_sprite(c, Vector2(tag_r.position.x - 48.0, tag_r.position.y + 2.0), 3.4, ICON_GHOST, {
+		"K": GameConfig.COLOR_UI_INK,
+		"W": GameConfig.COLOR_UI_CYAN,
+		"E": GameConfig.COLOR_UI_INK,
+	})
+	SpriteAtlas.draw_centered_sprite(c, "res://assets/sprites/weapon_barrett.png", Vector2(tag_r.end.x + 56.0, tag_r.get_center().y), 1.6)
+
+	# 多层像素硬阴影主标题
+	var t_pos := Vector2(plaque.get_center().x, plaque.position.y + 138.0)
+	_centered_text(c, font, t_pos + Vector2(6.0, 6.0), "SHAPE UP: GHOST RUN", 54, GameConfig.COLOR_UI_CRIMSON_BOT)
+	_centered_text(c, font, t_pos + Vector2(3.0, 3.0), "SHAPE UP: GHOST RUN", 54, GameConfig.COLOR_UI_INK)
+	_centered_text(c, font, t_pos, "SHAPE UP: GHOST RUN", 54, GameConfig.COLOR_UI_GOLD)
+
+	_centered_text(c, font, Vector2(plaque.get_center().x, plaque.position.y + 186.0), "15 CHAMBERS · 3 SIGNATURE WEAPONS · 5 GIANT MAPS", 15, GameConfig.COLOR_TEXT_MAIN)
+	_centered_text(c, font, Vector2(plaque.get_center().x, plaque.position.y + 216.0), "GHOST MAZE · GIANT TOILET · MECH KEYBOARD · BATHHOUSE · POCKET WATCH", 12, GameConfig.COLOR_TEXT_SUB)
+
+	# 主按钮 PLAY NOW
+	var btn := _get_title_play_rect()
+	var hovered := btn.has_point(mouse_pos)
+	var b_draw := Rect2(btn.position + (Vector2(-1.0, -2.0) if hovered else Vector2.ZERO), btn.size)
+	var b_top := GameConfig.COLOR_TEXT_MAIN if hovered else GameConfig.COLOR_UI_GOLD_TOP
+	_draw_arcade_panel(c, b_draw, GameConfig.COLOR_UI_GOLD, b_top, GameConfig.COLOR_UI_GOLD_BOT, 7.0 if hovered else 6.0, 4.0, GameConfig.COLOR_UI_INK, false)
+	_draw_pixel_sprite(c, Vector2(b_draw.position.x + 68.0, b_draw.position.y + 19.0), 4.0, ICON_PLAY, {"K": GameConfig.COLOR_UI_INK})
+	_centered_text(c, font, Vector2(b_draw.get_center().x + 18.0, b_draw.position.y + 42.0), "PLAY NOW", 28, GameConfig.COLOR_UI_INK)
+
+	var pulse := 0.72 + absf(sin(Time.get_ticks_msec() * 0.005)) * 0.28
+	_centered_text(c, font, Vector2(vp.x * 0.5, btn.end.y + 34.0), "PRESS [SPACE / ENTER] OR CLICK TO RUN", 13, Color(GameConfig.COLOR_UI_CYAN.r, GameConfig.COLOR_UI_CYAN.g, GameConfig.COLOR_UI_CYAN.b, pulse))
+
+	# 底部 6 枚立体像素键帽图例条
+	var legend := Rect2(vp.x * 0.5 - 510.0, 618.0, 1020.0, 64.0)
+	_draw_arcade_panel(c, legend, GameConfig.COLOR_UI_SURFACE, GameConfig.COLOR_UI_BEVEL_TOP, GameConfig.COLOR_UI_BEVEL_BOT, 5.0, 3.0, GameConfig.COLOR_UI_BEVEL_TOP, true)
+	var keys: Array[Dictionary] = [
+		{"k": "WASD", "v": "MOVE", "c": GameConfig.COLOR_UI_GOLD},
+		{"k": "LMB", "v": "FIRE", "c": GameConfig.COLOR_UI_CRIMSON},
+		{"k": "1-3", "v": "WEAPONS", "c": GameConfig.COLOR_BARRETT},
+		{"k": "SPACE", "v": "ESCAPE", "c": GameConfig.COLOR_UI_CYAN},
+		{"k": "Q/E", "v": "CYCLE", "c": GameConfig.COLOR_UI_GOLD},
+		{"k": "SHIFT", "v": "DASH", "c": GameConfig.COLOR_UI_CYAN},
+	]
+	var kw := legend.size.x / float(keys.size())
+	for i in range(keys.size()):
+		var kd: Dictionary = keys[i]
+		var cx := legend.position.x + kw * (float(i) + 0.5)
+		var kr := Rect2(cx - 72.0, legend.position.y + 16.0, 64.0, 32.0)
+		_draw_arcade_panel(c, kr, GameConfig.COLOR_UI_SURFACE_ALT, GameConfig.COLOR_UI_BEVEL_TOP, GameConfig.COLOR_UI_BEVEL_BOT, 3.0, 2.0, GameConfig.COLOR_UI_INK, false)
+		_centered_text(c, font, Vector2(kr.get_center().x, kr.position.y + 21.0), str(kd["k"]), 12, kd["c"] as Color)
+		_text(c, font, Vector2(kr.end.x + 8.0, kr.position.y + 21.0), str(kd["v"]), 12, GameConfig.COLOR_TEXT_MAIN)
+
+
+# ------------------------------------------------------------------------------
+# 通关胜利 & 死亡结算双卡街机弹窗
+# ------------------------------------------------------------------------------
+func _draw_outcome_modal(c: Control, font: Font, vp: Vector2, mouse_pos: Vector2, is_victory: bool) -> void:
+	var dim := Color(0.05, 0.06, 0.12, 0.88) if is_victory else Color(0.08, 0.02, 0.05, 0.90)
+	c.draw_rect(Rect2(Vector2.ZERO, vp), dim)
+
+	var modal := Rect2(vp.x * 0.5 - 392.0, 148.0, 784.0, 428.0)
+	var accent := GameConfig.COLOR_UI_GOLD if is_victory else GameConfig.COLOR_UI_CRIMSON
+	var accent_top := GameConfig.COLOR_UI_GOLD_TOP if is_victory else GameConfig.COLOR_UI_CRIMSON_TOP
+	var accent_bot := GameConfig.COLOR_UI_GOLD_BOT if is_victory else GameConfig.COLOR_UI_CRIMSON_BOT
+	_draw_arcade_panel(c, modal, GameConfig.COLOR_UI_SURFACE, accent_top, accent_bot, 8.0, 4.0, accent, true)
+
+	# 顶部状态徽章 + 主标题
+	var badge := Rect2(modal.position.x + 28.0, modal.position.y + 24.0, 128.0, 30.0)
+	_draw_arcade_panel(c, badge, accent, accent_top, accent_bot, 3.0, 3.0, GameConfig.COLOR_UI_INK, false)
+	_centered_text(c, font, Vector2(badge.get_center().x, badge.position.y + 20.0), "VICTORY" if is_victory else "GAME OVER", 12, GameConfig.COLOR_UI_INK)
+
+	var title_txt := ("RUN COMPLETE · R%d/%d" % [room_number, GameConfig.VICTORY_ROOM_COUNT]) if is_victory else ("CAUGHT · ROOM %d" % room_number)
+	_text_shadow(c, font, Vector2(badge.end.x + 18.0, modal.position.y + 50.0), title_txt, 30, accent, GameConfig.COLOR_UI_INK)
+
+	# 全局纪录暗井条
+	var rec := Rect2(modal.position.x + 28.0, modal.position.y + 76.0, modal.size.x - 56.0, 40.0)
+	_draw_well(c, rec, GameConfig.COLOR_UI_WELL)
+	_text(c, font, Vector2(rec.position.x + 16.0, rec.position.y + 25.0), "BEST KEEP: R%d" % best_room_inherit, 13, GameConfig.COLOR_UI_GOLD)
+	_text(c, font, Vector2(rec.position.x + 196.0, rec.position.y + 25.0), "BEST PURE: R%d" % best_room_pure, 13, GameConfig.COLOR_UI_CYAN)
+	var mtag := "ENDLESS" if is_endless_run else ("KEEP" if is_inherit_run else "PURE")
+	_right_text(c, font, Vector2(rec.end.x - 16.0, rec.position.y + 25.0), "MODE %s  ·  %d KOs" % [mtag, kills_total], 13, GameConfig.COLOR_TEXT_MAIN)
+
+	# 左右双选卡片（命中矩形完全对齐 _get_gameover_keep_rect / _get_gameover_reset_rect）
+	var keep_r := _get_gameover_keep_rect()
+	var reset_r := _get_gameover_reset_rect()
+	var can_left := is_victory or can_keep_loadout
+	var hover_left := keep_r.has_point(mouse_pos) and can_left
+	var hover_right := reset_r.has_point(mouse_pos)
+
+	var l_title := "ENDLESS MODE" if is_victory else "KEEP WEAPONS"
+	var l_sub := "KEEP ALL GEAR · ROOM 16+" if is_victory else ("CARRY OVER WEAPON & ITEM LEVELS" if can_keep_loadout else "NO EXTRA GEAR UNLOCKED YET")
+	var l_btn := "ENDLESS MODE [E]" if is_victory else ("KEEP WEAPONS [E]" if can_keep_loadout else "LOCKED [NO GEAR]")
+	var l_chips := shape_summary if is_victory else keep_summary
+	_draw_choice_card(c, font, keep_r, l_title, l_sub, "[E]", "BEST KEEP: R%d" % best_room_inherit, l_chips, GameConfig.COLOR_UI_GOLD, GameConfig.COLOR_UI_GOLD_TOP, GameConfig.COLOR_UI_GOLD_BOT, l_btn, hover_left, not can_left)
+
+	var r_chips := "PURE RANKED · BARRETT/PAN/TANK RESET · SPRING Lv1"
+	_draw_choice_card(c, font, reset_r, "PURE RESTART", "FRESH RUN · NO CARRYOVER", "[R]", "BEST PURE: R%d" % best_room_pure, r_chips, GameConfig.COLOR_UI_CYAN, GameConfig.COLOR_UI_CYAN_TOP, GameConfig.COLOR_UI_CYAN_BOT, "PURE RESTART [R]", hover_right, false)
+
+	var guard_txt := ("SELECT MODE (%.2fs GUARD)" % _panel_lock_timer) if _panel_lock_timer > 0.0 else "CLICK A CARD OR PRESS [E / R / ENTER]"
+	_centered_text(c, font, Vector2(modal.get_center().x, modal.end.y - 22.0), guard_txt, 12, GameConfig.COLOR_TEXT_SUB)
+
+
+func _draw_choice_card(
+	c: Control,
+	font: Font,
+	base_rect: Rect2,
+	title: String,
+	subtitle: String,
+	key_tag: String,
+	stat_line: String,
+	chips_src: String,
+	accent: Color,
+	accent_top: Color,
+	accent_bot: Color,
+	btn_label: String,
+	hovered: bool,
+	disabled: bool
+) -> void:
+	var r := Rect2(base_rect.position + (Vector2(-1.0, -2.0) if hovered else Vector2.ZERO), base_rect.size)
+	if disabled:
+		_draw_arcade_panel(c, r, GameConfig.COLOR_UI_SURFACE, GameConfig.COLOR_UI_EMPTY, GameConfig.COLOR_UI_WELL, 4.0, 4.0, GameConfig.COLOR_UI_EMPTY, true)
+	else:
+		_draw_arcade_panel(c, r, GameConfig.COLOR_UI_SURFACE_ALT, accent_top if hovered else accent, accent_bot, 7.0 if hovered else 6.0, 4.0, accent, true)
+
+	var use_col := GameConfig.COLOR_TEXT_SUB if disabled else accent
+	_text_shadow(c, font, Vector2(r.position.x + 18.0, r.position.y + 34.0), title, 18, use_col, GameConfig.COLOR_UI_INK)
+	_text(c, font, Vector2(r.position.x + 18.0, r.position.y + 52.0), subtitle, 10, GameConfig.COLOR_TEXT_SUB)
+
+	var key_r := Rect2(r.end.x - 56.0, r.position.y + 16.0, 38.0, 28.0)
+	c.draw_rect(key_r, GameConfig.COLOR_UI_EMPTY if disabled else accent)
+	c.draw_rect(key_r, GameConfig.COLOR_UI_INK, false, 2.5)
+	_centered_text(c, font, Vector2(key_r.get_center().x, key_r.position.y + 19.0), key_tag, 12, GameConfig.COLOR_UI_INK)
+
+	# 纪录条
+	var sr := Rect2(r.position.x + 18.0, r.position.y + 66.0, r.size.x - 36.0, 30.0)
+	_draw_well(c, sr, GameConfig.COLOR_UI_WELL)
+	_text(c, font, Vector2(sr.position.x + 12.0, sr.position.y + 20.0), stat_line, 12, use_col)
+
+	# 装备芯片标签（自动按 "·" / "|" 切分换行，永不溢框）
+	var cx := r.position.x + 18.0
+	var cy := r.position.y + 110.0
+	var clean := chips_src.replace("|", "·")
+	var parts := clean.split("·", false)
+	var shown := 0
+	for raw in parts:
+		var chip := raw.strip_edges()
+		if chip.is_empty():
+			continue
+		if shown >= 6:
+			break
+		var cw := clampf(float(chip.length()) * 7.2 + 16.0, 56.0, r.size.x - 36.0)
+		if cx + cw > r.end.x - 18.0:
+			cx = r.position.x + 18.0
+			cy += 24.0
+		if cy > r.end.y - 78.0:
+			break
+		var cr := Rect2(cx, cy, cw, 20.0)
+		c.draw_rect(cr, GameConfig.COLOR_UI_SURFACE)
+		c.draw_rect(cr, GameConfig.COLOR_UI_INK, false, 2.0)
+		_centered_text(c, font, Vector2(cr.get_center().x, cr.position.y + 14.0), chip, 9, GameConfig.COLOR_TEXT_MAIN if not disabled else GameConfig.COLOR_TEXT_SUB)
+		cx += cw + 6.0
+		shown += 1
+
+	# 底部立体大按钮
+	var btn := Rect2(r.position.x + 18.0, r.end.y - 52.0, r.size.x - 36.0, 36.0)
+	if disabled:
+		_draw_arcade_panel(c, btn, GameConfig.COLOR_UI_EMPTY, GameConfig.COLOR_UI_BEVEL_TOP, GameConfig.COLOR_UI_WELL, 2.0, 3.0, GameConfig.COLOR_UI_INK, false)
+		_centered_text(c, font, Vector2(btn.get_center().x, btn.position.y + 23.0), btn_label, 12, GameConfig.COLOR_TEXT_SUB)
+	else:
+		_draw_arcade_panel(c, btn, accent, accent_top if hovered else accent, accent_bot, 4.0 if hovered else 3.0, 3.0, GameConfig.COLOR_UI_INK, false)
+		_centered_text(c, font, Vector2(btn.get_center().x, btn.position.y + 23.0), btn_label, 13, GameConfig.COLOR_UI_INK)
+
+
+# ------------------------------------------------------------------------------
+# 街机像素风复用绘图原语（0px 硬边 + 多层斜角 bevel + 四角铆钉 + 硬偏移阴影）
+# ------------------------------------------------------------------------------
+func _draw_arcade_panel(
+	c: Control,
+	rect: Rect2,
+	bg: Color,
+	bevel_top: Color,
+	bevel_bot: Color,
+	shadow_off: float,
+	border_w: float,
+	rivet_col: Color,
+	draw_rivets: bool
+) -> void:
+	if shadow_off > 0.0:
+		c.draw_rect(Rect2(rect.position + Vector2(shadow_off, shadow_off), rect.size), GameConfig.COLOR_UI_INK)
+	c.draw_rect(rect, GameConfig.COLOR_UI_INK)
+
+	var inner := rect.grow(-border_w)
+	if inner.size.x <= 2.0 or inner.size.y <= 2.0:
+		return
+	c.draw_rect(inner, bg)
+
+	var bw := minf(border_w, 3.0)
+	# 顶/左亮斜角
+	c.draw_rect(Rect2(inner.position.x, inner.position.y, inner.size.x, bw), bevel_top)
+	c.draw_rect(Rect2(inner.position.x, inner.position.y, bw, inner.size.y), bevel_top)
+	# 底/右暗斜角
+	c.draw_rect(Rect2(inner.position.x, inner.end.y - bw, inner.size.x, bw), bevel_bot)
+	c.draw_rect(Rect2(inner.end.x - bw, inner.position.y, bw, inner.size.y), bevel_bot)
+
+	if draw_rivets and inner.size.x > 26.0 and inner.size.y > 26.0:
+		var rs := 4.0 if rect.size.x < 300.0 else 5.0
+		var pad := bw + 2.0
+		var corners: Array[Vector2] = [
+			Vector2(inner.position.x + pad, inner.position.y + pad),
+			Vector2(inner.end.x - pad - rs, inner.position.y + pad),
+			Vector2(inner.position.x + pad, inner.end.y - pad - rs),
+			Vector2(inner.end.x - pad - rs, inner.end.y - pad - rs),
+		]
+		for cp in corners:
+			c.draw_rect(Rect2(cp - Vector2(1, 1), Vector2(rs + 2.0, rs + 2.0)), GameConfig.COLOR_UI_INK)
+			c.draw_rect(Rect2(cp, Vector2(rs, rs)), rivet_col)
+
+
+func _draw_well(c: Control, rect: Rect2, bg: Color) -> void:
+	c.draw_rect(rect, GameConfig.COLOR_UI_INK)
+	var inner := rect.grow(-2.0)
+	if inner.size.x <= 2.0 or inner.size.y <= 2.0:
+		return
+	c.draw_rect(inner, bg)
+	c.draw_rect(Rect2(inner.position.x, inner.position.y, inner.size.x, 2.0), GameConfig.COLOR_UI_INK)
+	c.draw_rect(Rect2(inner.position.x, inner.position.y, 2.0, inner.size.y), GameConfig.COLOR_UI_INK)
+	c.draw_rect(Rect2(inner.position.x, inner.end.y - 2.0, inner.size.x, 2.0), GameConfig.COLOR_UI_EMPTY)
+	c.draw_rect(Rect2(inner.end.x - 2.0, inner.position.y, 2.0, inner.size.y), GameConfig.COLOR_UI_EMPTY)
+
+
+func _draw_segmented_bar(c: Control, rect: Rect2, segments: int, fill_ratio: float, active_col: Color, peak_col: Color) -> void:
+	_draw_well(c, rect, GameConfig.COLOR_UI_WELL)
+	var inner := rect.grow(-4.0)
+	var gap := 2.0
+	var seg_w := (inner.size.x - gap * float(segments - 1)) / float(segments)
+	var lit := int(round(clampf(fill_ratio, 0.0, 1.0) * float(segments)))
+	for i in range(segments):
+		var sr := Rect2(inner.position.x + float(i) * (seg_w + gap), inner.position.y, seg_w, inner.size.y)
+		if i < lit:
+			var sc := peak_col if (i == lit - 1 and lit < segments) else active_col
+			c.draw_rect(sr, sc)
+			c.draw_rect(Rect2(sr.position.x, sr.position.y, sr.size.x, 2.0), GameConfig.COLOR_TEXT_MAIN)
+		else:
+			c.draw_rect(sr, GameConfig.COLOR_UI_EMPTY)
+
+
+func _draw_diagonal_cooldown_mask(c: Control, rect: Rect2, ratio: float) -> void:
+	var cov_h := rect.size.y * clampf(ratio, 0.0, 1.0)
+	var top_r := Rect2(rect.position, Vector2(rect.size.x, cov_h))
+	c.draw_rect(top_r, Color(GameConfig.COLOR_UI_INK.r, GameConfig.COLOR_UI_INK.g, GameConfig.COLOR_UI_INK.b, 0.72))
+	var stripe_col := Color(GameConfig.COLOR_UI_SURFACE_ALT.r, GameConfig.COLOR_UI_SURFACE_ALT.g, GameConfig.COLOR_UI_SURFACE_ALT.b, 0.85)
+	var y := top_r.position.y + 4.0
+	while y < top_r.end.y - 2.0:
+		c.draw_rect(Rect2(top_r.position.x + 2.0, y, top_r.size.x - 4.0, 3.0), stripe_col)
+		y += 8.0
+	c.draw_rect(Rect2(top_r.position.x, top_r.end.y - 2.0, top_r.size.x, 2.0), GameConfig.COLOR_UI_CRIMSON)
+
+
+func _draw_pixel_heart(c: Control, pos: Vector2, filled: bool, gold_mode: bool) -> void:
+	if not filled:
+		_draw_pixel_sprite(c, pos, 2.0, ICON_HEART_EMPTY, {"E": GameConfig.COLOR_UI_EMPTY})
+		return
+	var pal := {
+		"K": GameConfig.COLOR_UI_INK,
+		"R": GameConfig.COLOR_UI_GOLD if gold_mode else GameConfig.COLOR_UI_CRIMSON,
+		"H": GameConfig.COLOR_UI_GOLD_TOP if gold_mode else GameConfig.COLOR_UI_CRIMSON_TOP,
+		"D": GameConfig.COLOR_UI_GOLD_BOT if gold_mode else GameConfig.COLOR_UI_CRIMSON_BOT,
+	}
+	_draw_pixel_sprite(c, pos, 2.0, ICON_HEART, pal)
+
+
+func _draw_pixel_sprite(c: Control, origin: Vector2, px: float, rows: PackedStringArray, palette: Dictionary) -> void:
+	for r_idx in range(rows.size()):
+		var row := rows[r_idx]
+		for c_idx in range(row.length()):
+			var ch := row[c_idx]
+			if ch == "." or not palette.has(ch):
+				continue
+			c.draw_rect(Rect2(origin.x + float(c_idx) * px, origin.y + float(r_idx) * px, px, px), palette[ch] as Color)
 
 
 func _text(c: Control, font: Font, pos: Vector2, text: String, size: int, color: Color) -> void:
@@ -468,8 +936,31 @@ func _text(c: Control, font: Font, pos: Vector2, text: String, size: int, color:
 		c.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 
+func _text_shadow(c: Control, font: Font, pos: Vector2, text: String, size: int, color: Color, shadow_col: Color) -> void:
+	if font == null:
+		return
+	c.draw_string(font, pos + Vector2(2.0, 2.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, shadow_col)
+	c.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+
+func _right_text(c: Control, font: Font, right_baseline: Vector2, text: String, size: int, color: Color) -> void:
+	if font == null:
+		return
+	var sz := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size)
+	c.draw_string(font, Vector2(right_baseline.x - sz.x, right_baseline.y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+
 func _centered_text(c: Control, font: Font, center: Vector2, text: String, size: int, color: Color) -> void:
 	if font == null:
 		return
 	var sz := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size)
 	c.draw_string(font, center - Vector2(sz.x * 0.5, 0.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+
+func _centered_text_shadow(c: Control, font: Font, center: Vector2, text: String, size: int, color: Color, shadow_col: Color) -> void:
+	if font == null:
+		return
+	var sz := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size)
+	var p := center - Vector2(sz.x * 0.5, 0.0)
+	c.draw_string(font, p + Vector2(2.0, 2.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, shadow_col)
+	c.draw_string(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)

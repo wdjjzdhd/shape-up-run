@@ -75,8 +75,6 @@ func _build_scene_nodes() -> void:
 	_player.freeze_wave_requested.connect(_on_freeze_wave_requested)
 	_player.barrett_fired.connect(_on_barrett_fired)
 	_player.pan_swung.connect(_on_pan_swung)
-	_player.beads_fired.connect(_on_beads_fired)
-	_player.decoy_thrown.connect(_on_decoy_thrown)
 	_player.tank_activated.connect(_on_tank_activated)
 	_player.tank_ended.connect(_on_tank_ended)
 	_player.land_impact.connect(_on_player_land_impact)
@@ -84,13 +82,14 @@ func _build_scene_nodes() -> void:
 	_player.sound_requested.connect(_on_sound_requested)
 	_player.died.connect(_on_player_died)
 
-	_projectiles.bead_hit_ghost.connect(_on_bead_hit_ghost)
 	_projectiles.wave_hit_ghost.connect(_on_wave_hit_ghost)
-	_projectiles.decoy_exploded.connect(_on_decoy_exploded)
 
 	_hud.start_requested.connect(_on_start_requested)
 	_hud.restart_requested.connect(_on_restart_requested)
 	_hud.endless_continue_requested.connect(_on_endless_continue_requested)
+	_room_view.map_sfx_requested.connect(_on_sound_requested)
+	_room_view.map_event_banner.connect(_on_map_event_banner)
+	_room_view.clock_chime_pulse.connect(_on_clock_chime_pulse)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -107,12 +106,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_3:
 				if _player.switch_weapon(GameConfig.WeaponType.GOLDEN_TANK):
 					_show_switch_feedback(GameConfig.get_weapon_name(GameConfig.WeaponType.GOLDEN_TANK), GameConfig.COLOR_TANK)
-			KEY_4:
-				if _player.switch_weapon(GameConfig.WeaponType.BEADS):
-					_show_switch_feedback(GameConfig.get_weapon_name(GameConfig.WeaponType.BEADS), GameConfig.COLOR_BEADS)
-			KEY_5:
-				if _player.switch_weapon(GameConfig.WeaponType.DECOY_BOMB):
-					_show_switch_feedback(GameConfig.get_weapon_name(GameConfig.WeaponType.DECOY_BOMB), GameConfig.COLOR_DECOY)
 			KEY_Q:
 				if _player.cycle_item(-1):
 					_show_switch_feedback(GameConfig.get_item_name(_player.current_item), GameConfig.get_item_color(_player.current_item))
@@ -239,6 +232,10 @@ func _on_restart_requested(keep_weapons: bool) -> void:
 	_start_new_run(keep_weapons)
 
 
+func _on_map_event_banner(text: String, color: Color) -> void:
+	_hud.show_banner(text, color, 1.9)
+
+
 func _on_endless_continue_requested() -> void:
 	_is_endless_run = true
 	_state = RunState.PLAYING
@@ -272,29 +269,18 @@ func _start_new_run(keep_weapons: bool = false) -> void:
 	_snap_camera(p_spawn + Vector2(0.0, -80.0))
 	_hud.mode = HudOverlay.ScreenMode.PLAYING
 	if _is_inherit_run:
-		_hud.show_banner("继承再战！保留全部武器与道具等级出击！", GameConfig.COLOR_TANK, 2.5)
-	else:
-		_hud.show_banner("目标：突破 15 房！开局安全 %.1fs！" % GameConfig.GHOST_SPAWN_DELAY_FIRST, GameConfig.COLOR_PLAYER_ACCENT, 2.5)
+		_hud.show_banner("KEEP RUN!", GameConfig.COLOR_TANK, 1.8)
+	_hud.start_stage_intro(1, _room_view.get_map_name(), _room_view.get_map_act_label())
 	_sfx.play("unlock")
 	_sync_hud_state()
 
 
 func _get_player_spawn_pos() -> Vector2:
-	return Vector2(GameConfig.ROOM_RECT.get_center().x, GameConfig.ROOM_RECT.end.y - 120.0)
+	return _room_view.get_player_spawn_pos()
 
 
 func _get_safe_ghost_spawn_positions(player_pos: Vector2, count: int) -> Array[Vector2]:
-	var r := GameConfig.ROOM_RECT
-	var cx := r.get_center().x
-	var cy := r.get_center().y
-	var pool: Array[Vector2] = [
-		Vector2(cx - 560.0, cy + 120.0),
-		Vector2(cx + 560.0, cy + 120.0),
-		Vector2(cx - 520.0, cy - 220.0),
-		Vector2(cx + 520.0, cy - 220.0),
-		Vector2(cx, cy - 260.0),
-		Vector2(cx - 260.0, cy - 280.0),
-	]
+	var pool: Array[Vector2] = _room_view.get_ghost_spawn_candidates()
 	pool.shuffle()
 	var out: Array[Vector2] = []
 	for cand in pool:
@@ -302,8 +288,12 @@ func _get_safe_ghost_spawn_positions(player_pos: Vector2, count: int) -> Array[V
 			out.append(cand)
 			if out.size() >= count:
 				return out
+	for cand in pool:
+		if out.size() >= count:
+			break
+		out.append(cand)
 	while out.size() < count:
-		out.append(Vector2(cx + randf_range(-400.0, 400.0), cy - 260.0))
+		out.append(GameConfig.ROOM_RECT.get_center() + Vector2(randf_range(-360.0, 360.0), -260.0))
 	return out
 
 
@@ -345,15 +335,24 @@ func _process(delta: float) -> void:
 	var auto_unlocked := _room_view.update_room(dt)
 	if auto_unlocked:
 		_sfx.play("unlock")
-		_hud.show_banner("门已开启！冲向北墙撞门选房！", GameConfig.COLOR_LOCK_ACTIVE, 1.9)
+		_hud.show_banner("DOORS OPEN! DASH INTO A GATE!", GameConfig.COLOR_LOCK_ACTIVE, 1.9)
 
-	_player.update_player(dt, _room_view.obstacles, _room_view.room_rect)
+	_player.set_env_state(_room_view.sample_env_force(_player.global_position, true), _room_view.is_point_slippery(_player.global_position))
+	_player.update_player(dt, _room_view.obstacles, _room_view.room_rect, _room_view)
 	_projectiles.update_projectiles(dt, _room_view.room_rect, _room_view.obstacles, _ghosts)
 	for g in _ghosts:
 		if is_instance_valid(g) and not g.is_dead:
-			var taunt := _projectiles.get_taunt_position_for(g.global_position)
-			g.set_taunt_target(bool(taunt["found"]), taunt["pos"] as Vector2)
-			g.update_ghost(dt, _player, _room_view.room_rect, _room_view.obstacles, _room_number)
+			g.set_env_state(_room_view.sample_env_force(g.global_position, false), _room_view.is_point_slippery(g.global_position))
+			g.update_ghost(dt, _player, _room_view.room_rect, _room_view.obstacles, _room_number, _room_view)
+			# 马桶中央旋涡地形杀：把鬼拍进/炸进洞口直接“冲走了!”瞬杀！
+			if _room_view.is_in_toilet_kill_hole(g.global_position) and not g.is_spawning():
+				_sfx.play("flush")
+				g.take_damage(9999.0, "FLUSHED!", true)
+			# 浴缸橡皮鸭“嘎!”弹飞女鬼！
+			var duck_g := _room_view.check_special_pad_launch(g.global_position, false)
+			if bool(duck_g.get("triggered", false)) and _room_view.theme_id == MapCatalog.ThemeId.BATHTUB:
+				_sfx.play("quack")
+				g.apply_knockback((duck_g["dir"] as Vector2) * 760.0, true)
 
 	_check_ghost_vs_ghost_slam()
 	_check_world_interactions()
@@ -379,11 +378,11 @@ func _check_ghost_vs_ghost_slam() -> void:
 				_sfx.play("wall_slam")
 				_fx.spawn_ring(hit_p, 110.0, GameConfig.COLOR_PAN, 0.36)
 				_fx.spawn_burst(hit_p, GameConfig.COLOR_TANK, 18, 280.0)
-				_fx.spawn_text(hit_p + Vector2(0, -34), "连环爆!", GameConfig.COLOR_TANK)
+				_fx.spawn_text(hit_p + Vector2(0, -34), "CHAIN BOOM!", GameConfig.COLOR_TANK)
 				_shake_strength = maxf(_shake_strength, 14.0)
 				_hitstop_timer = 0.06
-				a.take_damage(GameConfig.PAN_SLAM_DAMAGE, "连环爆!")
-				b.take_damage(GameConfig.PAN_SLAM_DAMAGE, "连环爆!")
+				a.take_damage(GameConfig.PAN_SLAM_DAMAGE, "CHAIN BOOM!")
+				b.take_damage(GameConfig.PAN_SLAM_DAMAGE, "CHAIN BOOM!")
 				break
 
 
@@ -405,8 +404,32 @@ func _check_world_interactions() -> void:
 				_shake_strength = maxf(_shake_strength, 4.5)
 				break
 
-	# 3. 尖刺伤害
-	if not airborne and _spike_cooldown <= 0.0:
+	# 2.5 主题机关（键盘 SPACE/ESC/ENTER、澡堂 3 只橡皮鸭、马桶手动冲水按钮）
+	var sp_pad := _room_view.check_special_pad_launch(p_pos, true)
+	if bool(sp_pad.get("manual_flush", false)):
+		_fx.spawn_ring(_room_view.room_rect.get_center(), MapCatalog.TOILET_HOLE_R + 180.0, Color("#55d6ff"), 0.55)
+		_fx.spawn_text(p_pos + Vector2(0, -36), "FLUSH!", Color("#80eeff"), 1.2)
+		_shake_strength = maxf(_shake_strength, 11.0)
+	elif bool(sp_pad.get("triggered", false)):
+		var pad_lbl := str(sp_pad["label"])
+		_player.launch_spring(sp_pad["dir"] as Vector2, float(sp_pad["z_vel"]), float(sp_pad["boost"]))
+		_sfx.play(str(sp_pad["sfx"]))
+		_fx.spawn_text(p_pos + Vector2(0, -34), pad_lbl, GameConfig.COLOR_TANK, 0.9)
+		_fx.spawn_ring(p_pos, 84.0, GameConfig.COLOR_TANK, 0.34)
+		_shake_strength = maxf(_shake_strength, 6.0)
+		if pad_lbl == "ESC!":
+			for g in _ghosts:
+				if is_instance_valid(g) and not g.is_dead and g.global_position.distance_to(p_pos) <= 280.0:
+					g.apply_knockback((g.global_position - p_pos).normalized() * 680.0, true)
+	if not airborne and _room_view.is_in_toilet_kill_hole(p_pos) and _spike_cooldown <= 0.0:
+		_sfx.play("flush")
+		if _player.take_damage(1, _room_view.room_rect.get_center()):
+			_spike_cooldown = 0.85
+			_player.launch_spring(Vector2.DOWN, 520.0, 520.0)
+			_fx.spawn_text(p_pos + Vector2(0, -34), "NEAR FLUSH!", Color("#80eeff"), 1.1)
+
+	# 3. 尖刺伤害（鬼影宅邸仅在弹出态伤人）
+	if not airborne and _spike_cooldown <= 0.0 and _room_view.is_spike_active():
 		for spk in _room_view.spikes:
 			if p_pos.distance_to(spk["pos"] as Vector2) <= float(spk["radius"]) + 6.0:
 				if _player.take_damage(1, spk["pos"] as Vector2):
@@ -421,8 +444,8 @@ func _check_world_interactions() -> void:
 			if _room_view.unlock_all_doors():
 				_sfx.play("unlock")
 				_fx.spawn_ring(pad["pos"] as Vector2, 110.0, GameConfig.COLOR_LOCK_ACTIVE, 0.46)
-				_fx.spawn_text(pad["pos"] as Vector2 + Vector2(0, -24), "门已开启!", GameConfig.COLOR_LOCK_ACTIVE)
-				_hud.show_banner("能量板已激活！冲向北墙撞门选房！", GameConfig.COLOR_LOCK_ACTIVE, 1.9)
+				_fx.spawn_text(pad["pos"] as Vector2 + Vector2(0, -24), "UNLOCKED!", GameConfig.COLOR_LOCK_ACTIVE)
+				_hud.show_banner("LOCK ACTIVATED! ENTER ANY DOOR!", GameConfig.COLOR_LOCK_ACTIVE, 1.9)
 				_shake_strength = maxf(_shake_strength, 5.0)
 
 	# 5. 可捡道具球 & 反击武器球
@@ -439,8 +462,8 @@ func _check_world_interactions() -> void:
 				var wcol := GameConfig.get_weapon_color(wt)
 				var evo := GameConfig.get_weapon_evo_label(wt, wlv)
 				_fx.spawn_burst(pk["pos"] as Vector2, wcol, 16, 220.0)
-				_fx.spawn_text(pk["pos"] as Vector2 + Vector2(0, -28), evo if not evo.is_empty() else "获得 %s!" % GameConfig.get_weapon_name(wt), GameConfig.COLOR_TANK if not evo.is_empty() else wcol)
-				_hud.show_banner(("%s %s Lv%d!" % [evo, GameConfig.get_weapon_name(wt), wlv]) if not evo.is_empty() else ("左键反击已就绪：%s Lv%d!" % [GameConfig.get_weapon_name(wt), wlv]), GameConfig.COLOR_TANK if not evo.is_empty() else wcol, 2.2)
+				_fx.spawn_text(pk["pos"] as Vector2 + Vector2(0, -28), evo if not evo.is_empty() else "GOT %s!" % GameConfig.get_weapon_name(wt), GameConfig.COLOR_TANK if not evo.is_empty() else wcol)
+				_hud.show_banner(("%s %s Lv%d!" % [evo, GameConfig.get_weapon_name(wt), wlv]) if not evo.is_empty() else ("LMB READY: %s Lv%d!" % [GameConfig.get_weapon_name(wt), wlv]), GameConfig.COLOR_TANK if not evo.is_empty() else wcol, 2.2)
 			else:
 				var item_t: int = int(pk["item"])
 				_player.grant_item(item_t, true)
@@ -491,23 +514,19 @@ func _apply_door_transition(door_type: int) -> void:
 	match door_type:
 		GameConfig.DoorType.SPRING:
 			_player.grant_item(GameConfig.ItemType.SPRING_BOOTS, true)
-			banner = "SHAPE UP! 弹簧鞋 Lv%d" % _player.get_item_level(GameConfig.ItemType.SPRING_BOOTS)
+			banner = "SHAPE UP! SPRING Lv%d" % _player.get_item_level(GameConfig.ItemType.SPRING_BOOTS)
 		GameConfig.DoorType.JETPACK:
 			_player.grant_item(GameConfig.ItemType.JETPACK, true)
-			banner = "SHAPE UP! 喷气背包 Lv%d" % _player.get_item_level(GameConfig.ItemType.JETPACK)
+			banner = "SHAPE UP! JETPACK Lv%d" % _player.get_item_level(GameConfig.ItemType.JETPACK)
 		GameConfig.DoorType.FREEZE:
 			_player.grant_item(GameConfig.ItemType.FREEZE_BOMB, true)
-			banner = "SHAPE UP! 冰霜烟雾 Lv%d" % _player.get_item_level(GameConfig.ItemType.FREEZE_BOMB)
+			banner = "SHAPE UP! FREEZE Lv%d" % _player.get_item_level(GameConfig.ItemType.FREEZE_BOMB)
 		GameConfig.DoorType.BARRETT:
 			banner = _grant_weapon_door(GameConfig.WeaponType.BARRETT)
 		GameConfig.DoorType.PAN:
 			banner = _grant_weapon_door(GameConfig.WeaponType.PAN)
 		GameConfig.DoorType.TANK:
 			banner = _grant_weapon_door(GameConfig.WeaponType.GOLDEN_TANK)
-		GameConfig.DoorType.BEADS:
-			banner = _grant_weapon_door(GameConfig.WeaponType.BEADS)
-		GameConfig.DoorType.DECOY:
-			banner = _grant_weapon_door(GameConfig.WeaponType.DECOY_BOMB)
 		GameConfig.DoorType.TREASURE:
 			archetype = "treasure"
 			extra_danger = true
@@ -515,40 +534,40 @@ func _apply_door_transition(door_type: int) -> void:
 			extra_ghost_speed = 24.0
 			_player.speed_bonus += 20.0
 			_player.gain_max_hp(1)
-			banner = "高危宝箱房! 移速+20 上限+1 · 鬼群狂暴!"
+			banner = "TREASURE! SPD+20 MAXHP+1 · GHOSTS ENRAGED!"
 		GameConfig.DoorType.REST:
 			archetype = "rest"
 			_player.heal(1)
 			_player.reset_cooldowns()
 			_ghost_level += 1
-			banner = "修整房! 回复1HP · 但鬼群进化至 Lv%d!" % _ghost_level
+			banner = "REST! +1 HP · GHOSTS EVO Lv%d!" % _ghost_level
 		GameConfig.DoorType.MYSTERY:
 			var roll := randf()
 			if roll < 0.35:
 				_player.grant_weapon(GameConfig.WeaponType.BARRETT, true)
 				_player.grant_item(GameConfig.ItemType.JETPACK, true)
-				banner = "未知惊喜! 巴雷特 + 喷气 双重空投!"
+				banner = "JACKPOT! BARRETT + JETPACK DROP!"
 			elif roll < 0.65:
 				_player.heal(2)
 				_player.speed_bonus += 14.0
-				banner = "未知祝福! 回复生命 & 移速+14!"
+				banner = "BLESSING! +2 HP & SPD+14!"
 			else:
 				extra_danger = true
 				enraged = true
 				extra_ghost_speed = 32.0
 				_player.grant_weapon(GameConfig.WeaponType.GOLDEN_TANK, true)
 				_ghost_level += 1
-				banner = "未知灾厄! 鬼群进化+增援 · 获赠黄金战车!"
+				banner = "CURSE! GHOSTS +EVO · GOLD TANK GRANTED!"
 
 	if _room_number % 2 == 0:
 		_ghost_level += 1
-		banner += " (鬼进化Lv%d)" % _ghost_level
+		banner += " (G+Lv%d)" % _ghost_level
 	if _room_number == GameConfig.VICTORY_ROOM_COUNT and not _is_endless_run:
 		enraged = true
-		banner = "终局 ROOM 15！四鬼齐袭，突破即通关！"
+		banner = "FINAL ROOM 15! ALL 4 GHOST TYPES!"
 		banner_col = GameConfig.COLOR_TANK
 	elif _room_number == GameConfig.VICTORY_ROOM_COUNT + 1 and _is_endless_run:
-		banner = "无尽模式开启！极限生存！"
+		banner = "ENDLESS MODE UNLOCKED!"
 		banner_col = GameConfig.COLOR_GHOST_BLINKER
 
 	_projectiles.clear_all()
@@ -562,11 +581,26 @@ func _apply_door_transition(door_type: int) -> void:
 	_snap_camera(p_spawn + Vector2(0.0, -80.0))
 
 	_sfx.play("door")
-	_hud.trigger_flash(banner_col, 0.42)
-	_hud.show_banner(banner, banner_col, 2.5)
+	_hud.trigger_flash(banner_col, 0.36)
+	_hud.start_stage_intro(_room_number, _room_view.get_map_name(), _room_view.get_map_act_label())
+	if not banner.is_empty():
+		_hud.show_banner(banner, banner_col, 2.0)
 	_fx.spawn_ring(_player.global_position, 96.0, banner_col, 0.38)
 	_shake_strength = 8.0
 	_hitstop_timer = 0.055
+
+
+func _on_clock_chime_pulse(center: Vector2) -> void:
+	# 钟表塔整点震荡波：击退贴近玩家的鬼群，给予节奏喘息与爽感！
+	_fx.spawn_ring(center, MapCatalog.CLOCK_R, GameConfig.COLOR_TANK, 0.55)
+	_fx.spawn_text(center + Vector2(0, -60), "CHIME!", GameConfig.COLOR_TANK, 1.3)
+	_shake_strength = maxf(_shake_strength, 7.5)
+	for g in _ghosts:
+		if is_instance_valid(g) and not g.is_dead:
+			var push := (g.global_position - center).normalized()
+			if push.length_squared() < 0.01:
+				push = Vector2.UP
+			g.apply_knockback(push * 520.0, false)
 
 
 func _grant_weapon_door(weapon_type: int) -> String:
@@ -575,7 +609,7 @@ func _grant_weapon_door(weapon_type: int) -> String:
 	var evo := GameConfig.get_weapon_evo_label(weapon_type, lv)
 	if not evo.is_empty():
 		return "%s %s Lv%d!" % [evo, GameConfig.get_weapon_name(weapon_type), lv]
-	return "武器升级! %s Lv%d [左键]" % [GameConfig.get_weapon_name(weapon_type), lv]
+	return "WEAPON UP! %s Lv%d [LMB]" % [GameConfig.get_weapon_name(weapon_type), lv]
 
 
 func _roll_door_choices(current_room: int) -> Array[int]:
@@ -583,8 +617,6 @@ func _roll_door_choices(current_room: int) -> Array[int]:
 		GameConfig.DoorType.BARRETT,
 		GameConfig.DoorType.PAN,
 		GameConfig.DoorType.TANK,
-		GameConfig.DoorType.BEADS,
-		GameConfig.DoorType.DECOY,
 	]
 	weapon_pool.shuffle()
 
@@ -622,6 +654,7 @@ func _get_alive_ghost_count() -> int:
 
 func _sync_hud_state() -> void:
 	_hud.room_number = _room_number
+	_hud.map_name = _room_view.get_map_name()
 	_hud.best_room_pure = _best_room_pure
 	_hud.best_room_inherit = _best_room_inherit
 	_hud.is_inherit_run = _is_inherit_run
@@ -641,62 +674,76 @@ func _sync_hud_state() -> void:
 	_hud.dash_cd_ratio = _player.get_dash_cooldown_ratio()
 	_hud.weapon_slots = [
 		{
-			"label": "1狙",
+			"label": "1 BARRETT",
+			"short": "BARRETT",
+			"key": "1",
 			"level": _player.get_weapon_level(GameConfig.WeaponType.BARRETT),
 			"active": _player.current_weapon == GameConfig.WeaponType.BARRETT,
 			"cd_ratio": _player.get_weapon_cooldown_ratio(GameConfig.WeaponType.BARRETT),
+			"cd_left": float(_player.weapon_cooldowns[GameConfig.WeaponType.BARRETT]),
 			"color": GameConfig.COLOR_BARRETT,
+			"bevel_bot": GameConfig.COLOR_UI_BARRETT_BOT,
+			"icon_path": "res://assets/sprites/weapon_barrett.png",
+			"icon_scale": 2.0,
 		},
 		{
-			"label": "2锅",
+			"label": "2 FRY PAN",
+			"short": "FRY PAN",
+			"key": "2",
 			"level": _player.get_weapon_level(GameConfig.WeaponType.PAN),
 			"active": _player.current_weapon == GameConfig.WeaponType.PAN,
 			"cd_ratio": _player.get_weapon_cooldown_ratio(GameConfig.WeaponType.PAN),
+			"cd_left": float(_player.weapon_cooldowns[GameConfig.WeaponType.PAN]),
 			"color": GameConfig.COLOR_PAN,
+			"bevel_bot": GameConfig.COLOR_UI_PAN_BOT,
+			"icon_path": "res://assets/sprites/weapon_pan.png",
+			"icon_scale": 2.1,
 		},
 		{
-			"label": "3车",
+			"label": "3 GOLD TANK",
+			"short": "GOLD TANK",
+			"key": "3",
 			"level": _player.get_weapon_level(GameConfig.WeaponType.GOLDEN_TANK),
 			"active": _player.current_weapon == GameConfig.WeaponType.GOLDEN_TANK,
 			"cd_ratio": _player.get_weapon_cooldown_ratio(GameConfig.WeaponType.GOLDEN_TANK),
+			"cd_left": float(_player.weapon_cooldowns[GameConfig.WeaponType.GOLDEN_TANK]),
+			"tank_on": _player.is_tank_active(),
 			"color": GameConfig.COLOR_TANK,
-		},
-		{
-			"label": "4珠",
-			"level": _player.get_weapon_level(GameConfig.WeaponType.BEADS),
-			"active": _player.current_weapon == GameConfig.WeaponType.BEADS,
-			"cd_ratio": _player.get_weapon_cooldown_ratio(GameConfig.WeaponType.BEADS),
-			"color": GameConfig.COLOR_BEADS,
-		},
-		{
-			"label": "5偶",
-			"level": _player.get_weapon_level(GameConfig.WeaponType.DECOY_BOMB),
-			"active": _player.current_weapon == GameConfig.WeaponType.DECOY_BOMB,
-			"cd_ratio": _player.get_weapon_cooldown_ratio(GameConfig.WeaponType.DECOY_BOMB),
-			"color": GameConfig.COLOR_DECOY,
+			"bevel_bot": GameConfig.COLOR_UI_TANK_BOT,
+			"icon_path": "res://assets/sprites/hero_tank.png",
+			"icon_scale": 1.05,
 		},
 	]
 	_hud.item_slots = [
 		{
-			"label": "弹",
+			"label": "SPR",
+			"name": "SPRING",
 			"level": _player.get_item_level(GameConfig.ItemType.SPRING_BOOTS),
 			"active": _player.current_item == GameConfig.ItemType.SPRING_BOOTS,
 			"cd_ratio": _player.get_item_cooldown_ratio(GameConfig.ItemType.SPRING_BOOTS),
+			"cd_left": float(_player.item_cooldowns[GameConfig.ItemType.SPRING_BOOTS]),
 			"color": GameConfig.COLOR_SPRING,
+			"bevel_bot": GameConfig.COLOR_UI_SPRING_BOT,
 		},
 		{
-			"label": "喷",
+			"label": "JET",
+			"name": "JETPACK",
 			"level": _player.get_item_level(GameConfig.ItemType.JETPACK),
 			"active": _player.current_item == GameConfig.ItemType.JETPACK,
 			"cd_ratio": _player.get_item_cooldown_ratio(GameConfig.ItemType.JETPACK),
+			"cd_left": float(_player.item_cooldowns[GameConfig.ItemType.JETPACK]),
 			"color": GameConfig.COLOR_JETPACK,
+			"bevel_bot": GameConfig.COLOR_UI_JET_BOT,
 		},
 		{
-			"label": "冰",
+			"label": "ICE",
+			"name": "FREEZE",
 			"level": _player.get_item_level(GameConfig.ItemType.FREEZE_BOMB),
 			"active": _player.current_item == GameConfig.ItemType.FREEZE_BOMB,
 			"cd_ratio": _player.get_item_cooldown_ratio(GameConfig.ItemType.FREEZE_BOMB),
+			"cd_left": float(_player.item_cooldowns[GameConfig.ItemType.FREEZE_BOMB]),
 			"color": GameConfig.COLOR_FREEZE,
+			"bevel_bot": GameConfig.COLOR_UI_FREEZE_BOT,
 		},
 	]
 	_hud.shape_summary = _player.get_shape_summary()
@@ -758,23 +805,23 @@ func _on_barrett_fired(origin: Vector2, dir: Vector2, damage: float, range_len: 
 				total_hits += 1
 				var is_brute := g.ghost_type == GameConfig.GhostType.BRUTE
 				var shot_dmg := beam_dmg * GameConfig.BARRETT_ARMOR_PIERCE_MULT if is_brute else beam_dmg
-				var kill_label := ("破甲狙杀!" if is_brute else ("狙杀!" if total_hits == 1 else "一穿%d!" % total_hits))
+				var kill_label := ("ARMOR KO!" if is_brute else ("SNIPED!" if total_hits == 1 else "%dx PIERCE!" % total_hits))
 				_fx.spawn_burst(g.global_position, GameConfig.COLOR_BARRETT, 12, 240.0)
 				if is_brute:
-					_fx.spawn_text(g.global_position + Vector2(0, -40), "破甲!", GameConfig.COLOR_TANK, 0.85)
+					_fx.spawn_text(g.global_position + Vector2(0, -40), "PIERCE!", GameConfig.COLOR_TANK, 0.85)
 				var g_pos := g.global_position
 				g.apply_knockback(shot_dir * 440.0, false)
 				var killed := g.take_damage(shot_dmg, kill_label, true)
 				# Lv3 质变：爆裂穿甲弹（击杀触发殉爆）
 				if killed and level >= 3:
-					_trigger_aoe_blast(g_pos, GameConfig.BARRETT_LV3_BLAST_RADIUS, GameConfig.BARRETT_LV3_BLAST_DAMAGE, GameConfig.COLOR_BARRETT, "殉爆!")
+					_trigger_aoe_blast(g_pos, GameConfig.BARRETT_LV3_BLAST_RADIUS, GameConfig.BARRETT_LV3_BLAST_DAMAGE, GameConfig.COLOR_BARRETT, "BLAST!")
 
 	_fx.spawn_burst(origin + dir.normalized() * 26.0, GameConfig.COLOR_TANK, 14, 240.0)
 	_hud.trigger_flash(GameConfig.COLOR_BARRETT, 0.24)
 	_shake_strength = maxf(_shake_strength, 15.0)
 	_hitstop_timer = 0.045
 	if total_hits >= 2:
-		_hud.show_banner("神枪手！巴雷特一穿 %d 鬼！" % total_hits, GameConfig.COLOR_TANK, 2.1)
+		_hud.show_banner("COLLATERAL! %dx BARRETT PIERCE!" % total_hits, GameConfig.COLOR_TANK, 2.1)
 
 
 func _on_pan_swung(origin: Vector2, dir: Vector2, radius: float, damage: float, crit_damage: float, knockback: float, level: int) -> void:
@@ -802,44 +849,12 @@ func _on_pan_swung(origin: Vector2, dir: Vector2, radius: float, damage: float, 
 			dmg *= GameConfig.BRUTE_PAN_RESIST
 		g.apply_knockback(g_dir * knockback, true)
 		_fx.spawn_burst(g.global_position, GameConfig.COLOR_TANK if is_crit else GameConfig.COLOR_PAN, 14, 240.0)
-		var label := "护盾减伤!" if is_brute else ("暴击反拍!" if is_crit else "拍飞!")
+		var label := "RESIST!" if is_brute else ("CRIT PARRY!" if is_crit else "SMASH!")
 		_fx.spawn_text(g.global_position + Vector2(0, -34), label, GameConfig.COLOR_TANK if is_crit else GameConfig.COLOR_PAN)
-		g.take_damage(dmg, "拍爆!", false)
+		g.take_damage(dmg, "HOMERUN!", false)
 	if hit_any:
 		_shake_strength = maxf(_shake_strength, 10.0)
 		_hitstop_timer = 0.04
-
-
-func _on_beads_fired(origin: Vector2, dir: Vector2, damage: float, count: int, bounces: int, apply_slow: bool) -> void:
-	var spread := 0.18
-	for i in range(count):
-		var offset := (float(i) - float(count - 1) * 0.5) * spread
-		_projectiles.spawn_bead(origin + dir.normalized() * 18.0, dir.rotated(offset), damage, bounces, apply_slow)
-	_shake_strength = maxf(_shake_strength, 3.5)
-
-
-func _on_decoy_thrown(origin: Vector2, dir: Vector2, level: int) -> void:
-	var offsets: Array[float] = [0.0]
-	if level >= 5:
-		offsets = [-0.26, 0.26] # Lv5 双生纸人！
-	var blast_r := GameConfig.DECOY_BLAST_RADIUS + float(level - 1) * 20.0
-	var blast_d := GameConfig.DECOY_BLAST_DAMAGE + float(level - 1) * 26.0
-	var freeze_d := GameConfig.DECOY_LV3_FREEZE if level >= 3 else 0.0
-	var r_room := GameConfig.ROOM_RECT
-	for ang in offsets:
-		var target := origin + dir.normalized().rotated(ang) * GameConfig.DECOY_THROW_DIST
-		target.x = clampf(target.x, r_room.position.x + 56.0, r_room.end.x - 56.0)
-		target.y = clampf(target.y, r_room.position.y + 56.0, r_room.end.y - 56.0)
-		_projectiles.spawn_decoy(target, GameConfig.DECOY_FUSE_TIME, GameConfig.DECOY_TAUNT_RADIUS, blast_r, blast_d, freeze_d)
-
-
-func _on_bead_hit_ghost(ghost: GhostEntity, pos: Vector2, damage: float, apply_slow: bool) -> void:
-	if not is_instance_valid(ghost) or ghost.is_dead:
-		return
-	if apply_slow:
-		ghost.apply_slow(1.4)
-	_fx.spawn_burst(pos, GameConfig.COLOR_FREEZE if apply_slow else GameConfig.COLOR_BEADS, 6, 150.0)
-	ghost.take_damage(damage, "佛珠超度!", false)
 
 
 func _on_wave_hit_ghost(ghost: GhostEntity, pos: Vector2, dir: Vector2, damage: float) -> void:
@@ -847,17 +862,7 @@ func _on_wave_hit_ghost(ghost: GhostEntity, pos: Vector2, dir: Vector2, damage: 
 		return
 	ghost.apply_knockback(dir.normalized() * 480.0, true)
 	_fx.spawn_burst(pos, GameConfig.COLOR_TANK, 8, 170.0)
-	ghost.take_damage(damage, "震荡碎!", false)
-
-
-func _on_decoy_exploded(pos: Vector2, radius: float, damage: float, freeze_duration: float) -> void:
-	_sfx.play("boom")
-	_trigger_aoe_blast(pos, radius, damage, GameConfig.COLOR_DECOY, "纸人爆!")
-	if freeze_duration > 0.0:
-		for g in _ghosts:
-			if is_instance_valid(g) and not g.is_dead and g.global_position.distance_to(pos) <= radius + g.get_radius():
-				g.apply_freeze(freeze_duration)
-				_fx.spawn_text(g.global_position + Vector2(0, -48), "冰封!", GameConfig.COLOR_FREEZE, 0.9)
+	ghost.take_damage(damage, "WAVE KO!", false)
 
 
 func _trigger_aoe_blast(pos: Vector2, radius: float, damage: float, color: Color, kill_reason: String) -> void:
@@ -877,7 +882,7 @@ func _trigger_aoe_blast(pos: Vector2, radius: float, damage: float, color: Color
 
 func _on_tank_activated(duration: float) -> void:
 	_hud.trigger_flash(GameConfig.COLOR_TANK, 0.42)
-	_hud.show_banner("SHAPE UP 反转！黄金战车无敌碾压 %.1fs！" % duration, GameConfig.COLOR_TANK, 2.4)
+	_hud.show_banner("SHAPE UP REVERSE! GOLD TANK %.1fs!" % duration, GameConfig.COLOR_TANK, 2.4)
 	_fx.spawn_ring(_player.global_position, 160.0, GameConfig.COLOR_TANK, 0.48)
 	_shake_strength = maxf(_shake_strength, 12.0)
 
@@ -892,25 +897,25 @@ func _on_ghost_tank_struck(pos: Vector2) -> void:
 			continue
 		if g.global_position.distance_to(pos) > 4.0 and g.global_position.distance_to(pos) <= GameConfig.TANK_LV3_ZAP_RADIUS + g.get_radius():
 			_fx.spawn_beam(pos, g.global_position, 6.0, GameConfig.COLOR_TANK, 0.18)
-			g.take_damage(GameConfig.TANK_LV3_ZAP_DAMAGE, "电弧!", true)
+			g.take_damage(GameConfig.TANK_LV3_ZAP_DAMAGE, "ZAP!", true)
 
 
 func _on_tank_ended(world_pos: Vector2, level: int) -> void:
 	# Lv5 质变：退变释放黄金震波推开周围鬼群
 	if level >= 5:
 		_sfx.play("boom")
-		_trigger_aoe_blast(world_pos, GameConfig.TANK_LV5_END_BLAST, 86.0, GameConfig.COLOR_TANK, "金波!")
+		_trigger_aoe_blast(world_pos, GameConfig.TANK_LV5_END_BLAST, 86.0, GameConfig.COLOR_TANK, "PULSE!")
 
 
 func _on_ghost_wall_slammed(_ghost: GhostEntity, pos: Vector2) -> void:
 	_sfx.play("wall_slam")
 	_fx.spawn_ring(pos, 92.0, GameConfig.COLOR_PAN, 0.34)
 	_fx.spawn_burst(pos, GameConfig.COLOR_TANK, 14, 250.0)
-	_fx.spawn_text(pos + Vector2(0, -30), "撞墙爆!", GameConfig.COLOR_TANK)
+	_fx.spawn_text(pos + Vector2(0, -30), "WALL SLAM!", GameConfig.COLOR_TANK)
 	_shake_strength = maxf(_shake_strength, 10.5)
 	# 平底锅 Lv5 质变：撞墙引发全垒打连锁核爆波！
 	if _player.get_weapon_level(GameConfig.WeaponType.PAN) >= 5:
-		_trigger_aoe_blast(pos, GameConfig.PAN_LV5_SLAM_AOE, 56.0, GameConfig.COLOR_TANK, "全垒爆!")
+		_trigger_aoe_blast(pos, GameConfig.PAN_LV5_SLAM_AOE, 56.0, GameConfig.COLOR_TANK, "NUKE SLAM!")
 
 
 func _on_ghost_blink_performed(pos: Vector2) -> void:
@@ -925,7 +930,7 @@ func _on_ghost_blink_land_wave(pos: Vector2, radius: float) -> void:
 	if not _player.is_airborne() and _player.global_position.distance_to(pos) <= radius + GameConfig.PLAYER_RADIUS * 0.5:
 		if _player.take_damage(1, pos):
 			_trigger_damage_juice(GameConfig.COLOR_GHOST_BLINKER)
-			_fx.spawn_text(_player.global_position + Vector2(0, -36), "瞬移震!", GameConfig.COLOR_GHOST_BLINKER)
+			_fx.spawn_text(_player.global_position + Vector2(0, -36), "BLINK ZAP!", GameConfig.COLOR_GHOST_BLINKER)
 
 
 func _on_ghost_mud_dropped(mud_rect: Rect2, life: float) -> void:
@@ -936,14 +941,19 @@ func _on_ghost_split_requested(pos: Vector2, _level: int) -> void:
 	if _get_alive_ghost_count() >= GameConfig.GHOST_MAX_COUNT:
 		return
 	_sfx.play("split")
-	_fx.spawn_text(pos + Vector2(0, -24), "分裂!", GameConfig.COLOR_GHOST_SPLITTER, 0.9)
+	_fx.spawn_text(pos + Vector2(0, -24), "SPLIT!", GameConfig.COLOR_GHOST_SPLITTER, 0.9)
 	for side in [-1.0, 1.0]:
 		var child_pos := pos + Vector2(side * 34.0, randf_range(-16.0, 16.0))
 		var mini_g := _create_ghost_instance(child_pos, GameConfig.GhostType.SPLITTER, false, 18.0, 0.15, true)
 		mini_g.apply_knockback(Vector2(side * 220.0, randf_range(-80.0, 80.0)), false)
 
 
-func _on_ghost_died(_ghost: GhostEntity, pos: Vector2, reason: String) -> void:
+func _on_ghost_died(ghost: GhostEntity, pos: Vector2, reason: String) -> void:
+	# 立即隐藏并延迟销毁节点，彻底避免 hitstop/击杀帧残留血条！
+	if is_instance_valid(ghost):
+		ghost.visible = false
+		ghost.queue_redraw()
+		ghost.call_deferred("queue_free")
 	_kills_total += 1
 	_sfx.play("ghost_kill")
 	_fx.spawn_ring(pos, 118.0, GameConfig.COLOR_GHOST, 0.42)
@@ -954,9 +964,9 @@ func _on_ghost_died(_ghost: GhostEntity, pos: Vector2, reason: String) -> void:
 	if _get_alive_ghost_count() == 0:
 		if _room_view.unlock_all_doors():
 			_sfx.play("unlock")
-			_hud.show_banner("全灭清场！北墙选房门已提前开启！", GameConfig.COLOR_LOCK_ACTIVE, 2.3)
+			_hud.show_banner("ROOM CLEARED! DOORS UNLOCKED!", GameConfig.COLOR_LOCK_ACTIVE, 2.3)
 		else:
-			_hud.show_banner("女鬼全灭！快冲北墙选房！", GameConfig.COLOR_LOCK_ACTIVE, 2.0)
+			_hud.show_banner("ALL GHOSTS KO! PICK A DOOR!", GameConfig.COLOR_LOCK_ACTIVE, 2.0)
 
 
 func _trigger_damage_juice(color: Color) -> void:
@@ -990,9 +1000,9 @@ func _on_freeze_wave_requested(world_pos: Vector2, radius: float, duration: floa
 		if is_instance_valid(g) and not g.is_dead and g.global_position.distance_to(world_pos) <= radius + g.get_radius():
 			g.apply_freeze(duration)
 			froze_count += 1
-			_fx.spawn_text(g.global_position + Vector2(0, -48), "冻结!", GameConfig.COLOR_FREEZE)
+			_fx.spawn_text(g.global_position + Vector2(0, -48), "FROZEN!", GameConfig.COLOR_FREEZE)
 	if froze_count >= 2:
-		_hud.show_banner("冰封 %d 只女鬼！掏枪串糖葫芦！" % froze_count, GameConfig.COLOR_FREEZE, 1.8)
+		_hud.show_banner("FROZE %d GHOSTS! LINE UP YOUR SHOT!" % froze_count, GameConfig.COLOR_FREEZE, 1.8)
 
 
 func _on_player_land_impact(world_pos: Vector2, strength: float) -> void:

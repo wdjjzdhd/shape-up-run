@@ -10,8 +10,6 @@ signal weapon_changed(weapon_type: int, level: int)
 signal freeze_wave_requested(world_pos: Vector2, radius: float, duration: float)
 signal barrett_fired(origin: Vector2, dir: Vector2, damage: float, range_len: float, level: int)
 signal pan_swung(origin: Vector2, dir: Vector2, radius: float, damage: float, crit_damage: float, knockback: float, level: int)
-signal beads_fired(origin: Vector2, dir: Vector2, damage: float, count: int, bounces: int, apply_slow: bool)
-signal decoy_thrown(origin: Vector2, dir: Vector2, level: int)
 signal tank_activated(duration: float)
 signal tank_ended(world_pos: Vector2, level: int)
 signal land_impact(world_pos: Vector2, strength: float)
@@ -55,22 +53,16 @@ var weapon_levels: Dictionary = {
 	GameConfig.WeaponType.BARRETT: 0,
 	GameConfig.WeaponType.PAN: 0,
 	GameConfig.WeaponType.GOLDEN_TANK: 0,
-	GameConfig.WeaponType.BEADS: 0,
-	GameConfig.WeaponType.DECOY_BOMB: 0,
 }
 var weapon_cooldowns: Dictionary = {
 	GameConfig.WeaponType.BARRETT: 0.0,
 	GameConfig.WeaponType.PAN: 0.0,
 	GameConfig.WeaponType.GOLDEN_TANK: 0.0,
-	GameConfig.WeaponType.BEADS: 0.0,
-	GameConfig.WeaponType.DECOY_BOMB: 0.0,
 }
 var weapon_cooldown_maxes: Dictionary = {
 	GameConfig.WeaponType.BARRETT: GameConfig.BARRETT_COOLDOWN,
 	GameConfig.WeaponType.PAN: GameConfig.PAN_COOLDOWN,
 	GameConfig.WeaponType.GOLDEN_TANK: GameConfig.TANK_COOLDOWN,
-	GameConfig.WeaponType.BEADS: GameConfig.BEADS_COOLDOWN,
-	GameConfig.WeaponType.DECOY_BOMB: GameConfig.DECOY_COOLDOWN,
 }
 var _switch_lock_timer: float = 0.0
 var tank_timer: float = 0.0
@@ -87,8 +79,6 @@ const WEAPON_ORDER: Array[int] = [
 	GameConfig.WeaponType.BARRETT,
 	GameConfig.WeaponType.PAN,
 	GameConfig.WeaponType.GOLDEN_TANK,
-	GameConfig.WeaponType.BEADS,
-	GameConfig.WeaponType.DECOY_BOMB,
 ]
 
 var _jetpack_timer: float = 0.0
@@ -98,6 +88,9 @@ var _dash_cooldown: float = 0.0
 var _dash_dir: Vector2 = Vector2.UP
 var _invuln_timer: float = 0.0
 var _mud_slow_active: bool = false
+var _env_force: Vector2 = Vector2.ZERO
+var _floor_slippery: bool = false
+var _slip_vel: Vector2 = Vector2.ZERO
 
 var _squash: Vector2 = Vector2.ONE
 var _anim_time: float = 0.0
@@ -147,22 +140,16 @@ func reset_for_run(start_pos: Vector2) -> void:
 		GameConfig.WeaponType.BARRETT: 0,
 		GameConfig.WeaponType.PAN: 0,
 		GameConfig.WeaponType.GOLDEN_TANK: 0,
-		GameConfig.WeaponType.BEADS: 0,
-		GameConfig.WeaponType.DECOY_BOMB: 0,
 	}
 	weapon_cooldowns = {
 		GameConfig.WeaponType.BARRETT: 0.0,
 		GameConfig.WeaponType.PAN: 0.0,
 		GameConfig.WeaponType.GOLDEN_TANK: 0.0,
-		GameConfig.WeaponType.BEADS: 0.0,
-		GameConfig.WeaponType.DECOY_BOMB: 0.0,
 	}
 	weapon_cooldown_maxes = {
 		GameConfig.WeaponType.BARRETT: GameConfig.BARRETT_COOLDOWN,
 		GameConfig.WeaponType.PAN: GameConfig.PAN_COOLDOWN,
 		GameConfig.WeaponType.GOLDEN_TANK: GameConfig.TANK_COOLDOWN,
-		GameConfig.WeaponType.BEADS: GameConfig.BEADS_COOLDOWN,
-		GameConfig.WeaponType.DECOY_BOMB: GameConfig.DECOY_COOLDOWN,
 	}
 	_switch_lock_timer = 0.25
 	tank_timer = 0.0
@@ -175,6 +162,9 @@ func reset_for_run(start_pos: Vector2) -> void:
 	_dash_cooldown = 0.0
 	_invuln_timer = 0.0
 	_mud_slow_active = false
+	_env_force = Vector2.ZERO
+	_floor_slippery = false
+	_slip_vel = Vector2.ZERO
 	_squash = Vector2.ONE
 	_trail.clear()
 	_controls_enabled = true
@@ -258,6 +248,11 @@ func place_in_room(start_pos: Vector2) -> void:
 
 func set_in_mud(in_mud: bool) -> void:
 	_mud_slow_active = in_mud
+
+
+func set_env_state(env_force: Vector2, slippery: bool) -> void:
+	_env_force = env_force
+	_floor_slippery = slippery
 
 
 func is_airborne() -> bool:
@@ -373,26 +368,20 @@ func get_shape_summary() -> String:
 	var br := get_weapon_level(GameConfig.WeaponType.BARRETT)
 	var pn := get_weapon_level(GameConfig.WeaponType.PAN)
 	var tk := get_weapon_level(GameConfig.WeaponType.GOLDEN_TANK)
-	var bd := get_weapon_level(GameConfig.WeaponType.BEADS)
-	var dc := get_weapon_level(GameConfig.WeaponType.DECOY_BOMB)
 	if sp > 0:
-		parts.append("弹Lv%d" % sp)
+		parts.append("SPR Lv%d" % sp)
 	if jp > 0:
-		parts.append("喷Lv%d" % jp)
+		parts.append("JET Lv%d" % jp)
 	if fr > 0:
-		parts.append("冰Lv%d" % fr)
+		parts.append("ICE Lv%d" % fr)
 	if br > 0:
-		parts.append("狙Lv%d" % br)
+		parts.append("SNP Lv%d" % br)
 	if pn > 0:
-		parts.append("锅Lv%d" % pn)
+		parts.append("PAN Lv%d" % pn)
 	if tk > 0:
-		parts.append("车Lv%d" % tk)
-	if bd > 0:
-		parts.append("珠Lv%d" % bd)
-	if dc > 0:
-		parts.append("偶Lv%d" % dc)
+		parts.append("TNK Lv%d" % tk)
 	if speed_bonus > 0.0:
-		parts.append("速+%d" % int(round(speed_bonus)))
+		parts.append("SPD+%d" % int(round(speed_bonus)))
 	return " · ".join(parts)
 
 
@@ -500,25 +489,6 @@ func trigger_weapon_fire() -> bool:
 			sound_requested.emit("pan")
 			pan_swung.emit(global_position, aim_dir, rad, dmg, crit, kb, lvl)
 			return true
-		GameConfig.WeaponType.BEADS:
-			var count := 2 if lvl == 1 else (3 if lvl <= 3 else (4 if lvl == 4 else 5))
-			var bounces := 2 + int(lvl / 2)
-			var dmg := GameConfig.BEADS_DAMAGE + float(lvl - 1) * 7.0
-			var max_cd := _compute_weapon_cooldown(current_weapon)
-			weapon_cooldown_maxes[current_weapon] = max_cd
-			weapon_cooldowns[current_weapon] = max_cd
-			_squash = Vector2(1.16, 0.88)
-			sound_requested.emit("bead")
-			beads_fired.emit(global_position, aim_dir, dmg, count, bounces, lvl >= 3)
-			return true
-		GameConfig.WeaponType.DECOY_BOMB:
-			var max_cd := _compute_weapon_cooldown(current_weapon)
-			weapon_cooldown_maxes[current_weapon] = max_cd
-			weapon_cooldowns[current_weapon] = max_cd
-			_squash = Vector2(0.86, 1.20)
-			sound_requested.emit("decoy")
-			decoy_thrown.emit(global_position, aim_dir, lvl)
-			return true
 		GameConfig.WeaponType.GOLDEN_TANK:
 			if tank_timer > 0.0:
 				return false
@@ -555,7 +525,11 @@ func take_damage(amount: int, from_pos: Vector2) -> bool:
 	return true
 
 
-func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2) -> void:
+var _bound_room: RoomView = null
+
+
+func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2, room_view: RoomView = null) -> void:
+	_bound_room = room_view
 	_anim_time += delta
 	_invuln_timer = maxf(0.0, _invuln_timer - delta)
 	for it in ITEM_ORDER:
@@ -607,7 +581,15 @@ func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2) -> v
 		_dash_timer = maxf(0.0, _dash_timer - delta)
 		velocity_xy = _dash_dir * GameConfig.PLAYER_DASH_SPEED
 	else:
-		velocity_xy = input_dir * move_speed + _spring_horiz_vel
+		var desired_vel := input_dir * move_speed
+		if _floor_slippery and not is_airborne():
+			# 浴缸肥皂超级打滑：低摩擦惯性漂移，又搞笑又可控！
+			var accel := 3.6 if input_dir.length_squared() > 0.01 else 1.55
+			_slip_vel = _slip_vel.lerp(desired_vel, minf(delta * accel, 1.0))
+			velocity_xy = _slip_vel + _spring_horiz_vel
+		else:
+			_slip_vel = desired_vel
+			velocity_xy = desired_vel + _spring_horiz_vel
 		_spring_horiz_vel = _spring_horiz_vel.move_toward(Vector2.ZERO, delta * 680.0)
 		z_velocity -= GameConfig.GRAVITY * delta
 		z_height += z_velocity * delta
@@ -618,7 +600,7 @@ func update_player(delta: float, obstacles: Array[Rect2], room_rect: Rect2) -> v
 				land_impact.emit(global_position, clampf(absf(z_velocity) / 700.0, 0.35, 1.0))
 			z_velocity = 0.0
 
-	var total_vel := velocity_xy + _knockback_vel
+	var total_vel := velocity_xy + _knockback_vel + _env_force
 	_knockback_vel = _knockback_vel.move_toward(Vector2.ZERO, delta * 1450.0)
 
 	var next_pos := global_position
@@ -713,10 +695,6 @@ func _compute_weapon_cooldown(weapon_type: int) -> float:
 			return maxf(0.45, GameConfig.PAN_COOLDOWN - float(lvl - 1) * 0.08)
 		GameConfig.WeaponType.GOLDEN_TANK:
 			return maxf(GameConfig.TANK_COOLDOWN_MIN, GameConfig.TANK_COOLDOWN - float(lvl - 1) * GameConfig.TANK_COOLDOWN_STEP)
-		GameConfig.WeaponType.BEADS:
-			return maxf(0.45, GameConfig.BEADS_COOLDOWN - float(lvl - 1) * 0.11)
-		GameConfig.WeaponType.DECOY_BOMB:
-			return maxf(3.8, GameConfig.DECOY_COOLDOWN - float(lvl - 1) * 0.65)
 		_:
 			return 1.0
 
@@ -730,6 +708,8 @@ func _read_move_input() -> Vector2:
 
 func _resolve_room_bounds(pos: Vector2, room_rect: Rect2) -> Vector2:
 	var r := GameConfig.TANK_RADIUS if is_tank_active() else GameConfig.PLAYER_RADIUS
+	if _bound_room != null:
+		return _bound_room.clamp_entity_pos(pos, r)
 	pos.x = clampf(pos.x, room_rect.position.x + r, room_rect.end.x - r)
 	pos.y = clampf(pos.y, room_rect.position.y + r, room_rect.end.y - r)
 	return pos
@@ -773,20 +753,14 @@ func _update_trail(delta: float, emit_new: bool) -> void:
 
 
 func _draw() -> void:
-	# 巴雷特激光瞄准线（极强瞄准反馈！）
-	if _controls_enabled and current_weapon == GameConfig.WeaponType.BARRETT and not is_tank_active():
-		var ready := get_weapon_cooldown(current_weapon) <= 0.0 and _switch_lock_timer <= 0.0
-		var laser_col := Color(GameConfig.COLOR_BARRETT.r, GameConfig.COLOR_BARRETT.g, GameConfig.COLOR_BARRETT.b, 0.55 if ready else 0.16)
-		draw_line(Vector2(0.0, -14.0 - z_height), Vector2(0.0, -14.0 - z_height) + aim_dir * 680.0, laser_col, 2.2 if ready else 1.2)
-
-	# 残影
+	# 残影（已移除长激光瞄准线，保持清爽无多余光标指引）
 	for t in _trail:
 		var local_p: Vector2 = t["pos"] - global_position + Vector2(0.0, -float(t["z"]))
 		var alpha := float(t["life"]) * 0.35
 		var c: Color = t["color"]
 		draw_circle(local_p + Vector2(0, -10), (22.0 if is_tank_active() else 14.0) * float(t["life"]), Color(c.r, c.g, c.b, alpha))
 
-	# 地面阴影
+	# 地面阴影（严格居中对齐碰撞圆心 y=10.0）
 	var shadow_scale := clampf(1.0 - z_height / 190.0, 0.36, 1.0)
 	var shadow_alpha := GameConfig.COLOR_SHADOW.a * shadow_scale
 	var base_r := GameConfig.TANK_RADIUS if is_tank_active() else GameConfig.PLAYER_RADIUS
@@ -794,19 +768,20 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO, base_r * 1.12, Color(0.03, 0.03, 0.08, shadow_alpha))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	# 角色反转形态：像素黄金驱魔战车（保留爽点 + 脚下剩余时间条）
+	# 角色反转形态：像素黄金驱魔战车（阴影、光环、剩余时间条统一锚定 y=10.0）
 	if is_tank_active():
 		var blink_end := tank_timer < 0.85 and int(_anim_time * 16.0) % 2 == 0
-		draw_set_transform(Vector2(0.0, -z_height), 0.0, _squash)
+		var tank_origin := Vector2(0.0, -z_height)
+		draw_set_transform(tank_origin, 0.0, _squash)
 		var ring_r := 40.0 + sin(_anim_time * 18.0) * 3.0
 		var tank_col := Color("#fff59d") if blink_end else GameConfig.COLOR_TANK
 		draw_arc(Vector2(0, -18), ring_r, 0.0, TAU, 24, Color(tank_col.r, tank_col.g, tank_col.b, 0.60), 3.0)
 		var tint := Color(1.15, 1.15, 0.95) if blink_end else Color.WHITE
-		if not SpriteAtlas.draw_sheet_frame(self, "res://assets/sprites/hero_tank.png", 0, 1, Vector2(0, 12), 1.48, _face_left, tint):
+		if not SpriteAtlas.draw_sheet_frame(self, "res://assets/sprites/hero_tank.png", 0, 1, Vector2(0, 10), 1.48, _face_left, tint):
 			draw_rect(Rect2(-24, -30, 48, 38), tank_col)
 		var pct := clampf(tank_timer / maxf(_tank_duration_max, 0.1), 0.0, 1.0)
-		draw_rect(Rect2(-28, 17, 56, 6), Color("#100e1c"))
-		draw_rect(Rect2(-27, 18, 54 * pct, 4), tank_col)
+		draw_rect(Rect2(-28, 16, 56, 6), Color("#100e1c"))
+		draw_rect(Rect2(-27, 17, 54 * pct, 4), tank_col)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		return
 
@@ -814,12 +789,13 @@ func _draw() -> void:
 	if blink:
 		return
 	var hurt_tint := Color(1.0, 0.52, 0.58) if _invuln_timer > 0.85 else Color.WHITE
-	draw_set_transform(Vector2(0.0, -z_height), 0.0, _squash)
+	var body_origin := Vector2(0.0, -z_height)
+	draw_set_transform(body_origin, 0.0, _squash)
 
-	# 弹簧挂件（起跳/持有弹簧鞋时脚底呈现金色压缩弹簧）
+	# 弹簧挂件（严格居中在角色脚底 y=7.0..12.0，跟随跳跃）
 	if get_item_level(GameConfig.ItemType.SPRING_BOOTS) > 0:
-		var coil_w := 13.0
-		var coil_y := 8.0 if z_height > 4.0 else 6.0
+		var coil_w := 12.0
+		var coil_y := 6.0 if z_height > 4.0 else 5.0
 		draw_line(Vector2(-coil_w, coil_y), Vector2(coil_w, coil_y + 3.0), GameConfig.COLOR_SPRING, 3.0)
 		draw_line(Vector2(coil_w, coil_y + 3.0), Vector2(-coil_w, coil_y + 6.0), GameConfig.COLOR_SPRING, 3.0)
 
@@ -829,33 +805,28 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([Vector2(-15, 2), Vector2(-8, 2), Vector2(-11.5, 2 + flame_h)]), GameConfig.COLOR_SPRING)
 		draw_colored_polygon(PackedVector2Array([Vector2(8, 2), Vector2(15, 2), Vector2(11.5, 2 + flame_h)]), GameConfig.COLOR_JETPACK)
 
-	# 像素主角 4 帧动画（静止呼吸 0/1，奔跑跨步 2/3）
+	# 像素主角 4 帧动画（静止呼吸 0/1，奔跑跨步 2/3；补偿 1px 留白偏心保证翻转居中）
 	var is_moving := velocity_xy.length() > 35.0
 	var hero_frame := (2 + (int(_anim_time * 10.0) % 2)) if is_moving else (int(_anim_time * 3.0) % 2)
-	if not SpriteAtlas.draw_sheet_frame(self, "res://assets/sprites/hero_sheet.png", hero_frame, 4, Vector2(0, 12), 1.42, _face_left, hurt_tint):
+	var foot_x := -1.4 if _face_left else 1.4
+	if not SpriteAtlas.draw_sheet_frame(self, "res://assets/sprites/hero_sheet.png", hero_frame, 4, Vector2(foot_x, 10), 1.42, _face_left, hurt_tint):
 		draw_rect(Rect2(-13.0, -24.0, 26.0, 26.0), GameConfig.COLOR_PLAYER)
 
-	# 像素手持反击武器（巴雷特带后坐力回弹 / 平底锅带甩拍弧度）
+	# 像素手持反击武器（严格叠加 body_origin + _squash，绘制后精确恢复变换！）
 	var hand_pos := Vector2(0.0, -18.0)
 	if current_weapon == GameConfig.WeaponType.BARRETT:
-		var gun_pos := hand_pos + aim_dir * (20.0 - _recoil_kick)
-		if not SpriteAtlas.draw_centered_sprite(self, "res://assets/sprites/weapon_barrett.png", gun_pos, 1.05, aim_dir.angle(), aim_dir.x < 0.0):
+		var gun_local := (hand_pos + aim_dir * (20.0 - _recoil_kick)) * _squash
+		if not SpriteAtlas.draw_centered_sprite(self, "res://assets/sprites/weapon_barrett.png", body_origin + gun_local, 1.05, aim_dir.angle(), aim_dir.x < 0.0, Color.WHITE, body_origin, _squash):
 			draw_line(hand_pos, hand_pos + aim_dir * 34.0, Color("#242838"), 7.0)
 	elif current_weapon == GameConfig.WeaponType.PAN:
 		var swing_add := 1.05 if _pan_visual_timer > 0.0 else 0.0
 		var pan_angle := aim_dir.angle() + (swing_add if not _face_left else -swing_add)
 		var pan_dir := Vector2.from_angle(pan_angle)
-		if not SpriteAtlas.draw_centered_sprite(self, "res://assets/sprites/weapon_pan.png", hand_pos + pan_dir * 20.0, 1.25, pan_angle, pan_dir.x < 0.0):
+		var pan_local := (hand_pos + pan_dir * 20.0) * _squash
+		if not SpriteAtlas.draw_centered_sprite(self, "res://assets/sprites/weapon_pan.png", body_origin + pan_local, 1.25, pan_angle, pan_dir.x < 0.0, Color.WHITE, body_origin, _squash):
 			draw_circle(hand_pos + pan_dir * 24.0, 9.5, Color("#2d3242"))
-	elif current_weapon == GameConfig.WeaponType.BEADS:
-		for i in range(3):
-			var bp := hand_pos + aim_dir.rotated((float(i) - 1.0) * 0.34) * 20.0
-			draw_circle(bp, 4.6, Color("#100e1c"))
-			draw_circle(bp, 3.2, GameConfig.COLOR_BEADS)
-	elif current_weapon == GameConfig.WeaponType.DECOY_BOMB:
-		SpriteAtlas.draw_centered_sprite(self, "res://assets/sprites/prop_decoy.png", hand_pos + aim_dir * 18.0, 0.72, 0.0, false)
 
-	# 环绕冰晶
+	# 环绕冰晶（因上一步已恢复变换，跳跃时不再偏移到地面！）
 	var freeze_lvl := get_item_level(GameConfig.ItemType.FREEZE_BOMB)
 	if freeze_lvl > 0:
 		var orb_count := mini(freeze_lvl, 3)

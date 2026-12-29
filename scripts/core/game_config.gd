@@ -4,10 +4,10 @@ extends RefCounted
 ## 统一配置中心：收口所有调色板、2.5D 房间尺寸、物理数值、道具与门类型。
 ## 后续替换美术资产（Gemini 生图 / itch.io 素材）时，保持逻辑契约不变即可。
 
-# 视口与 2.5D 斜俯视开放大厅几何（世界坐标系，大于单屏，配合 Camera2D 平滑跟随）
+# 视口与 2.5D 斜俯视超开放世界大厅（扩大为 2880x1920，容得下大迷宫与巨型奇葩场景）
 const VIEWPORT_SIZE := Vector2(1280.0, 720.0)
-const ROOM_RECT := Rect2(0.0, 0.0, 2048.0, 1344.0)
-const WORLD_BG_MARGIN := 900.0
+const ROOM_RECT := Rect2(0.0, 0.0, 2880.0, 1920.0)
+const WORLD_BG_MARGIN := 1000.0
 const WALL_FACE_HEIGHT := 92.0   # 北墙立面高度（营造 3/4 斜俯视纵深感）
 const WALL_THICKNESS := 42.0     # 墙顶厚度
 const GRID_TILE_SIZE := 96.0
@@ -35,14 +35,12 @@ enum ItemType {
 	FREEZE_BOMB,
 }
 
-# 主动反击武器类型常量（鼠标左键）
+# 主动反击武器类型常量（鼠标左键，精简为 3 把特色武器）
 enum WeaponType {
 	NONE,
 	BARRETT,
 	PAN,
 	GOLDEN_TANK,
-	BEADS,       # 功德佛珠炮（高速弹跳连射）
-	DECOY_BOMB,  # 嘲讽弹簧纸人（聚怪自爆）
 }
 
 # 门类型常量（边跑边撞选房）
@@ -53,8 +51,6 @@ enum DoorType {
 	BARRETT,
 	PAN,
 	TANK,
-	BEADS,
-	DECOY,
 	TREASURE,
 	MYSTERY,
 	REST,
@@ -66,7 +62,7 @@ const BARRETT_COOLDOWN := 2.45
 const BARRETT_DAMAGE := 120.0
 const BARRETT_ARMOR_PIERCE_MULT := 1.45 # 对重装盾鬼破甲暴击倍率
 const BARRETT_RECOIL := 640.0
-const BARRETT_RANGE := 2400.0
+const BARRETT_RANGE := 3400.0
 const BARRETT_BEAM_HALF_WIDTH := 20.0
 const BARRETT_LV3_BLAST_RADIUS := 115.0
 const BARRETT_LV3_BLAST_DAMAGE := 58.0
@@ -79,23 +75,6 @@ const PAN_ARC_COS := 0.15 # 约 162° 大扇形拍面
 const PAN_KNOCKBACK := 940.0
 const PAN_SLAM_DAMAGE := 72.0 # 撞墙或撞其他鬼的连环爆炸伤害
 const PAN_LV5_SLAM_AOE := 125.0
-
-# 功德佛珠炮（弹跳连射）
-const BEADS_COOLDOWN := 0.92
-const BEADS_DAMAGE := 30.0
-const BEADS_SPEED := 760.0
-const BEADS_RADIUS := 10.0
-const BEADS_LIFE := 2.2
-const BEADS_KNOCKBACK := 310.0
-
-# 嘲讽弹簧纸人（聚怪自爆）
-const DECOY_COOLDOWN := 6.6
-const DECOY_THROW_DIST := 260.0
-const DECOY_FUSE_TIME := 1.85
-const DECOY_TAUNT_RADIUS := 360.0
-const DECOY_BLAST_RADIUS := 190.0
-const DECOY_BLAST_DAMAGE := 118.0
-const DECOY_LV3_FREEZE := 1.35
 
 # 黄金战车平衡：短持续、长冷却、结束后才转 CD、Lv3 磁吸电击、Lv5 结束震波
 const TANK_COOLDOWN := 16.0
@@ -183,17 +162,17 @@ const ROOM_UNLOCK_FALLBACK_TIME := 11.0 # 大地图坚持 11 秒也会自动开�
 const ROOM_TRANSITION_FLASH := 0.28
 const MAX_DOORS_PER_ROOM := 3
 const MIN_DOORS_PER_ROOM := 2
-const MINIMAP_SIZE := Vector2(180.0, 118.0)
+const MINIMAP_SIZE := Vector2(216.0, 144.0)
 
-# 统一语义色板（灰盒阶段即保持高对比与一致视觉语言）
-const COLOR_BG := Color("#0f1020")
-const COLOR_FLOOR_A := Color("#23263d")
-const COLOR_FLOOR_B := Color("#292d47")
-const COLOR_FLOOR_BORDER := Color("#3a4063")
-const COLOR_WALL_TOP := Color("#17192c")
-const COLOR_WALL_FACE := Color("#313659")
-const COLOR_WALL_TRIM := Color("#4c5482")
-const COLOR_SHADOW := Color(0.03, 0.03, 0.08, 0.46)
+# 统一语义色板（偏恶搞街机像素风：保持高对比与统一 #100e1c 暗墨描边）
+const COLOR_BG := Color("#1f2238")
+const COLOR_FLOOR_A := Color("#303657")
+const COLOR_FLOOR_B := Color("#394066")
+const COLOR_FLOOR_BORDER := Color("#556091")
+const COLOR_WALL_TOP := Color("#232742")
+const COLOR_WALL_FACE := Color("#424b7a")
+const COLOR_WALL_TRIM := Color("#6c78b0")
+const COLOR_SHADOW := Color(0.05, 0.04, 0.11, 0.42)
 
 const COLOR_PLAYER := Color("#eef7ff")
 const COLOR_PLAYER_ACCENT := Color("#4be3ff")
@@ -213,8 +192,6 @@ const COLOR_FREEZE := Color("#7ce8ff")
 const COLOR_BARRETT := Color("#ff6b35")
 const COLOR_PAN := Color("#f4a261")
 const COLOR_TANK := Color("#ffe033")
-const COLOR_BEADS := Color("#ff5de1")
-const COLOR_DECOY := Color("#5ef2d6")
 const COLOR_GHOST_FLEE := Color("#6b8cff")
 const COLOR_OBSTACLE_TOP := Color("#545b86")
 const COLOR_OBSTACLE_SIDE := Color("#2e3352")
@@ -228,21 +205,49 @@ const COLOR_DOOR_TREASURE := Color("#ffd23f")
 const COLOR_DOOR_MYSTERY := Color("#b76eff")
 const COLOR_DOOR_REST := Color("#42e695")
 const COLOR_DANGER_VIGNETTE := Color(1.0, 0.12, 0.34, 0.55)
-const COLOR_TEXT_MAIN := Color("#f6f8ff")
-const COLOR_TEXT_SUB := Color("#b5bdd9")
+const COLOR_TEXT_MAIN := Color("#f1efff")
+const COLOR_TEXT_SUB := Color("#c4c4e0")
 const COLOR_HUD_PANEL := Color(0.08, 0.09, 0.18, 0.80)
+
+# 复古街机像素风 UI 色板（对齐 Stitch DESIGN.md，0px 硬边 + 多层斜角 + 铆钉）
+const COLOR_UI_INK := Color("#100e1c")
+const COLOR_UI_SURFACE := Color("#16182c")
+const COLOR_UI_SURFACE_ALT := Color("#22263f")
+const COLOR_UI_WELL := Color("#0d0f1d")
+const COLOR_UI_EMPTY := Color("#2d2f44")
+const COLOR_UI_BEVEL_TOP := Color("#68739e")
+const COLOR_UI_BEVEL_BOT := Color("#22263f")
+const COLOR_UI_GRID := Color("#20243d")
+
+const COLOR_UI_GOLD := Color("#ffd859")
+const COLOR_UI_GOLD_TOP := Color("#fff0ca")
+const COLOR_UI_GOLD_BOT := Color("#907400")
+const COLOR_UI_CYAN := Color("#4be3ff")
+const COLOR_UI_CYAN_TOP := Color("#d5f7ff")
+const COLOR_UI_CYAN_BOT := Color("#006877")
+const COLOR_UI_CRIMSON := Color("#ff3b6b")
+const COLOR_UI_CRIMSON_TOP := Color("#ffb2bb")
+const COLOR_UI_CRIMSON_BOT := Color("#910032")
+
+const COLOR_UI_BARRETT_BOT := Color("#832600")
+const COLOR_UI_PAN_BOT := Color("#6f3800")
+const COLOR_UI_TANK_BOT := Color("#897700")
+const COLOR_UI_SPRING_BOT := Color("#8b5300")
+const COLOR_UI_JET_BOT := Color("#006d80")
+const COLOR_UI_FREEZE_BOT := Color("#1a6d8a")
+const COLOR_UI_READY := Color("#4ef29b")
 
 
 static func get_item_name(item: int) -> String:
 	match item:
 		ItemType.SPRING_BOOTS:
-			return "弹簧鞋"
+			return "SPRING"
 		ItemType.JETPACK:
-			return "喷气背包"
+			return "JETPACK"
 		ItemType.FREEZE_BOMB:
-			return "冰霜烟雾"
+			return "FREEZE"
 		_:
-			return "空"
+			return "NONE"
 
 
 static func get_item_color(item: int) -> Color:
@@ -260,17 +265,13 @@ static func get_item_color(item: int) -> Color:
 static func get_weapon_name(weapon: int) -> String:
 	match weapon:
 		WeaponType.BARRETT:
-			return "巴雷特"
+			return "BARRETT"
 		WeaponType.PAN:
-			return "平底锅"
+			return "FRY PAN"
 		WeaponType.GOLDEN_TANK:
-			return "黄金战车"
-		WeaponType.BEADS:
-			return "佛珠炮"
-		WeaponType.DECOY_BOMB:
-			return "纸人弹"
+			return "GOLD TANK"
 		_:
-			return "未装备"
+			return "EMPTY"
 
 
 static func get_weapon_color(weapon: int) -> Color:
@@ -281,10 +282,6 @@ static func get_weapon_color(weapon: int) -> Color:
 			return COLOR_PAN
 		WeaponType.GOLDEN_TANK:
 			return COLOR_TANK
-		WeaponType.BEADS:
-			return COLOR_BEADS
-		WeaponType.DECOY_BOMB:
-			return COLOR_DECOY
 		_:
 			return COLOR_TEXT_SUB
 
@@ -293,27 +290,19 @@ static func get_weapon_evo_label(weapon: int, level: int) -> String:
 	if level == 3:
 		match weapon:
 			WeaponType.BARRETT:
-				return "质变·爆裂穿甲!"
+				return "EVO: BLAST PIERCE!"
 			WeaponType.PAN:
-				return "质变·月牙震荡锅!"
+				return "EVO: SHOCKWAVE PAN!"
 			WeaponType.GOLDEN_TANK:
-				return "质变·磁吸电弧!"
-			WeaponType.BEADS:
-				return "质变·雷火减速珠!"
-			WeaponType.DECOY_BOMB:
-				return "质变·冰火纸人!"
+				return "EVO: MAGNET ARC!"
 	elif level == 5:
 		match weapon:
 			WeaponType.BARRETT:
-				return "终极·三轨毁灭狙!"
+				return "MAX: TRIPLE RAIL!"
 			WeaponType.PAN:
-				return "终极·全垒打核爆!"
+				return "MAX: HOMERUN NUKE!"
 			WeaponType.GOLDEN_TANK:
-				return "终极·退变金波!"
-			WeaponType.BEADS:
-				return "终极·五连万珠!"
-			WeaponType.DECOY_BOMB:
-				return "终极·双生纸人!"
+				return "MAX: GOLDEN PULSE!"
 	return ""
 
 
@@ -332,97 +321,83 @@ static func get_ghost_type_color(gtype: int) -> Color:
 static func get_ghost_type_name(gtype: int) -> String:
 	match gtype:
 		GhostType.BLINKER:
-			return "闪现鬼"
+			return "BLINKER"
 		GhostType.BRUTE:
-			return "盾鬼"
+			return "BRUTE"
 		GhostType.SPLITTER:
-			return "分裂鬼"
+			return "SPLITTER"
 		_:
-			return "怨鬼"
+			return "WRAITH"
 
 
 static func get_door_meta(door_type: int) -> Dictionary:
 	match door_type:
 		DoorType.SPRING:
 			return {
-				"label": "弹簧门",
-				"sub": "跳远+1",
+				"label": "SPRING",
+				"sub": "JUMP +1",
 				"icon": "SPRING",
 				"color": COLOR_SPRING,
 			}
 		DoorType.JETPACK:
 			return {
-				"label": "喷气门",
-				"sub": "飞冲+1",
+				"label": "JETPACK",
+				"sub": "FLY +1",
 				"icon": "JET",
 				"color": COLOR_JETPACK,
 			}
 		DoorType.FREEZE:
 			return {
-				"label": "冰雾门",
-				"sub": "控场+1",
+				"label": "FREEZE",
+				"sub": "CRYO +1",
 				"icon": "ICE",
 				"color": COLOR_FREEZE,
 			}
 		DoorType.BARRETT:
 			return {
-				"label": "大狙门",
-				"sub": "巴雷特+1",
+				"label": "BARRETT",
+				"sub": "SNIPER +1",
 				"icon": "SNIPER",
 				"color": COLOR_BARRETT,
 			}
 		DoorType.PAN:
 			return {
-				"label": "球拍门",
-				"sub": "平底锅+1",
+				"label": "FRY PAN",
+				"sub": "SLAM +1",
 				"icon": "PAN",
 				"color": COLOR_PAN,
 			}
 		DoorType.TANK:
 			return {
-				"label": "战车门",
-				"sub": "反转碾压",
+				"label": "GOLD TANK",
+				"sub": "REVERSE",
 				"icon": "TANK",
 				"color": COLOR_TANK,
 			}
-		DoorType.BEADS:
-			return {
-				"label": "佛珠门",
-				"sub": "弹跳连射",
-				"icon": "BEAD",
-				"color": COLOR_BEADS,
-			}
-		DoorType.DECOY:
-			return {
-				"label": "纸人门",
-				"sub": "嘲讽爆破",
-				"icon": "DOLL",
-				"color": COLOR_DECOY,
-			}
 		DoorType.TREASURE:
 			return {
-				"label": "宝箱门",
-				"sub": "高危·强升",
+				"label": "TREASURE",
+				"sub": "RISK · BUFF",
 				"icon": "GEM",
 				"color": COLOR_DOOR_TREASURE,
 			}
 		DoorType.MYSTERY:
 			return {
-				"label": "未知门",
-				"sub": "随机事件",
+				"label": "MYSTERY",
+				"sub": "RANDOM ?",
 				"icon": "?",
 				"color": COLOR_DOOR_MYSTERY,
 			}
 		DoorType.REST:
 			return {
-				"label": "修整门",
-				"sub": "回血·鬼变强",
+				"label": "REST",
+				"sub": "HEAL · +EVO",
 				"icon": "+",
 				"color": COLOR_DOOR_REST,
 			}
 		_:
 			return {
-				"label": "未知",
+				"label": "UNKNOWN",
 				"sub": "",
 				"icon": "?",
 				"color": COLOR_TEXT_SUB,

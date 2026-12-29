@@ -43,9 +43,8 @@ var _blink_cooldown: float = 3.2
 var _blink_target: Vector2 = Vector2.ZERO
 var _mud_timer: float = 1.6
 var _tank_hit_cd: float = 0.0
-var _slow_timer: float = 0.0
-var _taunt_pos: Vector2 = Vector2.ZERO
-var _is_taunted: bool = false
+var _env_force: Vector2 = Vector2.ZERO
+var _floor_slippery: bool = false
 
 var _freeze_timer: float = 0.0
 var _spawn_delay: float = 0.0
@@ -94,6 +93,7 @@ func setup_ghost(
 	max_hp = base_hp
 	hp = max_hp
 	is_dead = false
+	visible = true
 	room_speed_bonus = extra_speed
 	is_enraged = enraged
 	state = GhostState.CHASE
@@ -102,8 +102,8 @@ func setup_ghost(
 	_blink_cooldown = randf_range(2.2, GameConfig.BLINKER_COOLDOWN)
 	_mud_timer = randf_range(1.0, GameConfig.BRUTE_MUD_INTERVAL)
 	_tank_hit_cd = 0.0
-	_slow_timer = 0.0
-	_is_taunted = false
+	_env_force = Vector2.ZERO
+	_floor_slippery = false
 	_charges_left = 1
 	_freeze_timer = 0.0
 	_spawn_delay = spawn_delay
@@ -151,15 +151,9 @@ func apply_freeze(duration: float) -> void:
 	queue_redraw()
 
 
-func apply_slow(duration: float) -> void:
-	if is_dead:
-		return
-	_slow_timer = maxf(_slow_timer, duration)
-
-
-func set_taunt_target(active: bool, target_pos: Vector2 = Vector2.ZERO) -> void:
-	_is_taunted = active
-	_taunt_pos = target_pos
+func set_env_state(env_force: Vector2, slippery: bool) -> void:
+	_env_force = env_force
+	_floor_slippery = slippery
 
 
 func apply_knockback(velocity: Vector2, arm_slam: bool = false) -> void:
@@ -174,7 +168,7 @@ func apply_knockback(velocity: Vector2, arm_slam: bool = false) -> void:
 		_state_timer = 0.42
 
 
-func take_damage(amount: float, reason: String = "击杀!", prevent_split: bool = false) -> bool:
+func take_damage(amount: float, reason: String = "KO!", prevent_split: bool = false) -> bool:
 	if is_dead:
 		return false
 	hp = maxf(0.0, hp - amount)
@@ -182,6 +176,8 @@ func take_damage(amount: float, reason: String = "击杀!", prevent_split: bool 
 	if hp <= 0.0:
 		is_dead = true
 		_active = false
+		visible = false
+		queue_redraw()
 		if ghost_type == GameConfig.GhostType.SPLITTER and not is_mini and not prevent_split:
 			split_requested.emit(global_position, shape_level)
 		died.emit(self, global_position, reason)
@@ -203,13 +199,17 @@ func get_radius() -> float:
 			return base
 
 
-func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacles: Array[Rect2], room_number: int) -> void:
+func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacles: Array[Rect2], room_number: int, room_view: RoomView = null) -> void:
 	_anim_time += delta
 	_hit_flash_timer = maxf(0.0, _hit_flash_timer - delta)
 	_slam_damage_cooldown = maxf(0.0, _slam_damage_cooldown - delta)
 	_tank_hit_cd = maxf(0.0, _tank_hit_cd - delta)
 	_update_trail(delta, state == GhostState.CHARGE or is_slam_armed())
-	if is_dead or not _active:
+	if is_dead:
+		visible = false
+		queue_redraw()
+		return
+	if not _active:
 		queue_redraw()
 		return
 
@@ -218,19 +218,26 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 		queue_redraw()
 		return
 
-	# 被平底锅拍飞的高速击飞轨迹与撞墙爆
+	# 被平底锅拍飞的高速击飞轨迹与撞墙爆（肥皂浴缸里大幅降低摩擦，滑得超远！）
 	if _knock_vel.length() > 25.0:
 		var prev_pos := global_position
-		global_position += _knock_vel * delta
-		_knock_vel = _knock_vel.move_toward(Vector2.ZERO, delta * 980.0)
+		global_position += (_knock_vel + _env_force * 0.45) * delta
+		var decel := 420.0 if _floor_slippery else 980.0
+		_knock_vel = _knock_vel.move_toward(Vector2.ZERO, delta * decel)
 		var slammed := false
 		var r := get_radius() * 0.72
-		if global_position.x <= room_rect.position.x + r or global_position.x >= room_rect.end.x - r:
-			global_position.x = clampf(global_position.x, room_rect.position.x + r, room_rect.end.x - r)
-			slammed = true
-		if global_position.y <= room_rect.position.y + r or global_position.y >= room_rect.end.y - r:
-			global_position.y = clampf(global_position.y, room_rect.position.y + r, room_rect.end.y - r)
-			slammed = true
+		if room_view != null:
+			var clamped := room_view.clamp_entity_pos(global_position, r)
+			if clamped.distance_to(global_position) > 0.5:
+				global_position = clamped
+				slammed = true
+		else:
+			if global_position.x <= room_rect.position.x + r or global_position.x >= room_rect.end.x - r:
+				global_position.x = clampf(global_position.x, room_rect.position.x + r, room_rect.end.x - r)
+				slammed = true
+			if global_position.y <= room_rect.position.y + r or global_position.y >= room_rect.end.y - r:
+				global_position.y = clampf(global_position.y, room_rect.position.y + r, room_rect.end.y - r)
+				slammed = true
 		if not slammed:
 			for obs in obstacles:
 				if obs.grow(r * 0.7).has_point(global_position):
@@ -242,7 +249,7 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 			_slam_armed = false
 			_knock_vel = Vector2.ZERO
 			wall_slammed.emit(self, global_position)
-			take_damage(GameConfig.PAN_SLAM_DAMAGE, "撞墙爆!", true)
+			take_damage(GameConfig.PAN_SLAM_DAMAGE, "WALL SLAM!", true)
 		queue_redraw()
 		return
 	else:
@@ -253,10 +260,8 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 		queue_redraw()
 		return
 
-	_slow_timer = maxf(0.0, _slow_timer - delta)
-
-	# 优先被嘲讽纸人吸引！
-	var target_pos := _taunt_pos if (_is_taunted and not player.is_tank_active()) else player.global_position
+	# 追猎目标：玩家
+	var target_pos := player.global_position
 	var to_target := target_pos - global_position
 	var dist := to_target.length()
 	var dir_to_target := to_target.normalized() if dist > 1.0 else Vector2.UP
@@ -278,8 +283,6 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 	base_speed += room_speed_bonus
 	if is_enraged:
 		base_speed *= 1.18
-	if _slow_timer > 0.0:
-		base_speed *= 0.56
 
 	# 盾鬼周期在身后滴落临时减速泥沼
 	if ghost_type == GameConfig.GhostType.BRUTE and state != GhostState.FLEE:
@@ -302,9 +305,13 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 			state = GhostState.CHASE
 		_step_ai(delta, player, room_rect, base_speed, dist, dir_to_target)
 
+	global_position += _env_force * delta
 	var r_bound := get_radius() * 0.7
-	global_position.x = clampf(global_position.x, room_rect.position.x + r_bound, room_rect.end.x - r_bound)
-	global_position.y = clampf(global_position.y, room_rect.position.y + r_bound, room_rect.end.y - r_bound)
+	if room_view != null:
+		global_position = room_view.clamp_entity_pos(global_position, r_bound)
+	else:
+		global_position.x = clampf(global_position.x, room_rect.position.x + r_bound, room_rect.end.x - r_bound)
+		global_position.y = clampf(global_position.y, room_rect.position.y + r_bound, room_rect.end.y - r_bound)
 
 	# 碰撞互动：黄金战车冲撞伤害（带冷却+撞退，不再一帧秒光盾鬼）
 	var touch_dist := get_radius() + (GameConfig.TANK_RADIUS if player.is_tank_active() else GameConfig.PLAYER_RADIUS * 0.78)
@@ -317,7 +324,7 @@ func update_ghost(delta: float, player: PlayerEntity, room_rect: Rect2, obstacle
 					push_dir = Vector2.UP
 				apply_knockback(push_dir * 580.0, true)
 				tank_struck.emit(global_position)
-				take_damage(GameConfig.TANK_TOUCH_DAMAGE, "碾碎!", true)
+				take_damage(GameConfig.TANK_TOUCH_DAMAGE, "CRUSHED!", true)
 		else:
 			player_caught.emit(global_position)
 
@@ -331,7 +338,7 @@ func _step_ai(delta: float, player: PlayerEntity, room_rect: Rect2, base_speed: 
 			var sway := perp * sin(_anim_time * 4.2 + float(get_instance_id() % 7)) * (0.28 if ghost_type == GameConfig.GhostType.SPLITTER else 0.20)
 			global_position += (dir_to_player + sway).normalized() * base_speed * delta
 
-			if ghost_type == GameConfig.GhostType.WRAITH and not _is_taunted:
+			if ghost_type == GameConfig.GhostType.WRAITH:
 				_charge_cooldown = maxf(0.0, _charge_cooldown - delta)
 				if _charge_cooldown <= 0.0 and dist >= GameConfig.GHOST_CHARGE_MIN_DIST and dist <= GameConfig.GHOST_CHARGE_MAX_DIST:
 					state = GhostState.TELEGRAPH
@@ -339,7 +346,7 @@ func _step_ai(delta: float, player: PlayerEntity, room_rect: Rect2, base_speed: 
 					_charges_left = 2 if shape_level >= 3 else 1
 					_state_timer = maxf(0.32, GameConfig.GHOST_CHARGE_TELEGRAPH - float(shape_level - 1) * 0.04)
 					telegraph_started.emit()
-			elif ghost_type == GameConfig.GhostType.BLINKER and not _is_taunted:
+			elif ghost_type == GameConfig.GhostType.BLINKER:
 				_blink_cooldown = maxf(0.0, _blink_cooldown - delta)
 				if _blink_cooldown <= 0.0 and dist >= 160.0:
 					state = GhostState.BLINK_WINDUP
@@ -365,7 +372,7 @@ func _step_ai(delta: float, player: PlayerEntity, room_rect: Rect2, base_speed: 
 			_state_timer -= delta
 			if _state_timer <= 0.0:
 				_charges_left -= 1
-				if _charges_left > 0 and not _is_taunted:
+				if _charges_left > 0:
 					# 怨鬼进化 Lv3+ 二连扑击！
 					state = GhostState.TELEGRAPH
 					_charge_dir = dir_to_player
@@ -439,29 +446,12 @@ func _draw() -> void:
 	var hover := sin(_anim_time * 5.0) * 6.0
 	var r := get_radius()
 
-	# 地面阴影
+	# 地面阴影（紧扣碰撞圆心）
 	draw_set_transform(Vector2(0.0, 12.0), 0.0, Vector2(1.0, 0.50))
 	draw_circle(Vector2.ZERO, r * 1.05, Color(0.08, 0.01, 0.06, 0.45))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-	var body_col := GameConfig.COLOR_GHOST_FROZEN if is_frozen() else (GameConfig.COLOR_GHOST_FLEE if state == GhostState.FLEE else base_col)
-	if _hit_flash_timer > 0.0:
-		body_col = Color.WHITE
-	elif _spawn_delay > 0.0:
-		var progress := 1.0 - clampf(_spawn_delay / _spawn_delay_max, 0.0, 1.0)
-		var ring_r := lerpf(r * 2.4, r * 1.1, progress)
-		draw_set_transform(Vector2(0.0, 10.0), 0.0, Vector2(1.0, 0.56))
-		draw_arc(Vector2.ZERO, ring_r, 0.0, TAU, 32, Color(base_col.r, base_col.g, base_col.b, 0.35 + progress * 0.55), 3.5)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		body_col.a = 0.22 + progress * 0.45 + sin(_anim_time * 24.0) * 0.12
-	elif state == GhostState.TELEGRAPH or state == GhostState.BLINK_WINDUP:
-		body_col = body_col.lerp(GameConfig.COLOR_GHOST_TELEGRAPH, 0.30 + absf(sin(_anim_time * 26.0)) * 0.35)
-	elif is_enraged:
-		body_col = body_col.lightened(0.14)
 
 	var scale_pulse := 1.0 + (0.12 if (state == GhostState.TELEGRAPH or state == GhostState.BLINK_WINDUP) else 0.0)
 	var shake_x := sin(_anim_time * 48.0) * 3.5 if state == GhostState.FLEE else 0.0
-	draw_set_transform(Vector2(shake_x, hover), 0.0, Vector2(scale_pulse, scale_pulse))
 
 	# 计算像素风调制颜色（受击闪白 / 现身淡入 / 冰冻染蓝 / 战车吓跑变紫蓝）
 	var mod := Color.WHITE
@@ -483,7 +473,8 @@ func _draw() -> void:
 		var ring_r := lerpf(r * 2.4, r * 1.1, progress)
 		draw_set_transform(Vector2(0.0, 10.0), 0.0, Vector2(1.0, 0.56))
 		draw_arc(Vector2.ZERO, ring_r, 0.0, TAU, 32, Color(base_col.r, base_col.g, base_col.b, 0.38 + progress * 0.55), 3.5)
-		draw_set_transform(Vector2(shake_x, hover), 0.0, Vector2(scale_pulse, scale_pulse))
+
+	draw_set_transform(Vector2(shake_x, hover), 0.0, Vector2(scale_pulse, scale_pulse))
 
 	# 升级像素 spritesheet 动画绘制（彻底告别几何塑料块！）
 	var drew_sprite := false
@@ -504,7 +495,8 @@ func _draw() -> void:
 			drew_sprite = SpriteAtlas.draw_sheet_frame(self, "res://assets/sprites/wraith_sheet.png", f_wr, 4, Vector2(0, 14), 1.48 * evo_boost, _face_left, mod)
 
 	if not drew_sprite:
-		draw_circle(Vector2(0, -24), r, body_col)
+		var fallback_col := GameConfig.COLOR_GHOST_FROZEN if is_frozen() else (GameConfig.COLOR_GHOST_FLEE if state == GhostState.FLEE else base_col)
+		draw_circle(Vector2(0, -24), r, fallback_col)
 
 	# 进化光焰/符咒点（Lv2+ 轻量点缀强化 SHAPE UP 进化辨识度）
 	if shape_level >= 2 and ghost_type != GameConfig.GhostType.SPLITTER:

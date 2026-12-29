@@ -52,9 +52,11 @@ func _build_all_sounds() -> void:
 	_streams["blink"] = _make_sweep(980.0, 320.0, 0.14, 0.28, "sine")
 	_streams["split"] = _make_sweep(300.0, 740.0, 0.11, 0.28, "triangle")
 	_streams["victory"] = _make_chord([523.25, 659.25, 783.99, 1046.5], 0.60, 0.36)
-	_streams["bead"] = _make_sweep(680.0, 1040.0, 0.09, 0.26, "triangle")
-	_streams["decoy"] = _make_sweep(380.0, 620.0, 0.18, 0.30, "sine")
 	_streams["boom"] = _make_noise_burst(0.32, 0.66, 0.42)
+	_streams["flush"] = _make_sweep(460.0, 95.0, 0.55, 0.46, "saw")
+	_streams["quack"] = _make_sweep(560.0, 310.0, 0.14, 0.42, "square")
+	_streams["click"] = _make_sweep(1150.0, 380.0, 0.045, 0.28, "triangle")
+	_streams["chime"] = _make_chord([523.25, 1046.5, 1567.98], 0.42, 0.24)
 
 
 func _make_sweep(start_hz: float, end_hz: float, duration: float, amp: float, wave: String) -> AudioStreamWAV:
