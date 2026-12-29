@@ -13,6 +13,7 @@ var room_rect: Rect2 = GameConfig.ROOM_RECT
 var room_number: int = 1
 var room_archetype: String = "normal"
 var theme_id: int = MapCatalog.ThemeId.TOILET
+var physics: WorldPhysics = WorldPhysics.new()
 var doors_unlocked: bool = false
 var unlock_timer: float = 0.0
 var _anim_time: float = 0.0
