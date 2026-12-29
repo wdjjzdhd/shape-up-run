@@ -493,10 +493,10 @@ func _draw_escape_dock(c: Control, font: Font) -> void:
 		_draw_segmented_bar(c, meld_bar, 5, m_ratio, GameConfig.COLOR_UI_CRIMSON if warn else GameConfig.COLOR_UI_READY, GameConfig.COLOR_UI_GOLD)
 		_right_text(c, font, Vector2(dock.end.x - 7.0, dy + 10.0), "%.1fs" % t_left, 9, GameConfig.COLOR_UI_CRIMSON if warn else GameConfig.COLOR_TEXT_MAIN)
 	else:
-		_text(c, font, Vector2(dock.position.x + 7.0, dy + 10.0), "DASH", 9, GameConfig.COLOR_UI_GOLD)
-		var dash_bar := Rect2(dock.position.x + 42.0, dy, 166.0, 12.0)
+		_text(c, font, Vector2(dock.position.x + 7.0, dy + 10.0), "DASH", 9, GameConfig.COLOR_GOLD)
+		var dash_bar := Rect2(dock.position.x + 42.0, dy, 134.0, 12.0)
 		_draw_segmented_bar(c, dash_bar, 5, 1.0 - dash_cd_ratio, GameConfig.COLOR_UI_CYAN, GameConfig.COLOR_UI_READY)
-		_right_text(c, font, Vector2(dock.end.x - 7.0, dy + 10.0), "SHIFT", 9, GameConfig.COLOR_TEXT_SUB)
+		_right_text(c, font, Vector2(dock.end.x - 6.0, dy + 10.0), "RMB/SHIFT/F", 8, GameConfig.COLOR_TEXT_SUB)
 
 
 func _draw_item_slot_card(c: Control, font: Font, r: Rect2, slot: Dictionary) -> void:
@@ -737,7 +737,7 @@ func _draw_title_screen(c: Control, font: Font, vp: Vector2, mouse_pos: Vector2)
 		{"k": "1-2", "v": "WEAPONS", "c": GameConfig.COLOR_BARRETT},
 		{"k": "SPACE", "v": "ESCAPE", "c": GameConfig.COLOR_UI_CYAN},
 		{"k": "Q/E", "v": "CYCLE", "c": GameConfig.COLOR_UI_GOLD},
-		{"k": "SHIFT", "v": "DASH", "c": GameConfig.COLOR_UI_CYAN},
+		{"k": "RMB", "v": "DASH/BLEND", "c": GameConfig.COLOR_UI_CYAN},
 	]
 	var kw := legend.size.x / float(keys.size())
 	for i in range(keys.size()):

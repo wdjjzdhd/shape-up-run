@@ -346,6 +346,7 @@ func _process(delta: float) -> void:
 		_hud.show_banner("DOORS OPEN! DASH INTO A GATE!", GameConfig.COLOR_LOCK_ACTIVE, 1.9)
 
 	_player.set_env_state(_room_view.sample_env_force(_player.global_position, true), _room_view.is_point_slippery(_player.global_position))
+	_room_view.set_hint_player_pos(_player.global_position)
 	_player.update_player(dt, _room_view.obstacles, _room_view.room_rect, _room_view)
 	_projectiles.update_projectiles(world_dt, _room_view.room_rect, _room_view.obstacles, _ghosts, _room_view.physics)
 	for g in _ghosts:
@@ -1003,7 +1004,9 @@ func _on_player_land_impact(world_pos: Vector2, strength: float) -> void:
 
 
 func _on_dash_burst(world_pos: Vector2, color: Color) -> void:
-	_fx.spawn_burst(world_pos, color, 10, 170.0)
+	_fx.spawn_ring(world_pos, 58.0, color, 0.24)
+	_fx.spawn_burst(world_pos, color, 14, 240.0)
+	_shake_strength = maxf(_shake_strength, 3.2)
 
 
 func _on_sound_requested(sound_id: String) -> void:

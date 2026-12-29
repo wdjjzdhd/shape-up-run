@@ -42,6 +42,7 @@ var steam_timer: float = 0.0
 var steam_state: int = 0 # 0=停 1=预警 2=喷射
 var _maze_spike_timer: float = 0.0
 var _pressed_keys: Dictionary = {} # key_id -> remaining_glow_time
+var _hint_player_pos: Vector2 = Vector2(-9999.0, -9999.0)
 var _kb_esc_cd: float = 0.0
 var _kb_enter_cd: float = 0.0
 var _kb_key_rects: Array[Dictionary] = []
@@ -249,6 +250,10 @@ func generate_room(number: int, archetype: String, next_door_types: Array[int], 
 
 func is_using_nonplanar() -> bool:
 	return physics.is_configured()
+
+
+func set_hint_player_pos(pos: Vector2) -> void:
+	_hint_player_pos = pos
 
 
 func find_mimic_prop_near(pos: Vector2, z: float, radius: float = GameConfig.MIMIC_ATTACH_RADIUS) -> Dictionary:
@@ -703,7 +708,8 @@ func _draw() -> void:
 			spikes,
 			lock_pads,
 			pickups,
-			mimic_props
+			mimic_props,
+			_hint_player_pos
 		)
 		for tm in temp_muds:
 			var r_tm: Rect2 = tm["rect"]

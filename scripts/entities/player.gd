@@ -104,6 +104,8 @@ var _jetpack_dir: Vector2 = Vector2.UP
 var _dash_timer: float = 0.0
 var _dash_cooldown: float = 0.0
 var _dash_dir: Vector2 = Vector2.UP
+var _rmb_was_down: bool = false
+var _f_was_down: bool = false
 var _invuln_timer: float = 0.0
 var _mud_slow_active: bool = false
 var _env_force: Vector2 = Vector2.ZERO
@@ -367,11 +369,21 @@ func _update_mimic(delta: float) -> void:
 				_reset_mimic()
 
 
+func _is_dash_just_pressed() -> bool:
+	var rmb := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	var f_key := Input.is_physical_key_pressed(KEY_F)
+	var rmb_just := rmb and not _rmb_was_down
+	var f_just := f_key and not _f_was_down
+	_rmb_was_down = rmb
+	_f_was_down = f_key
+	return Input.is_action_just_pressed("dash") or rmb_just or f_just
+
+
 func _pop_pressed() -> bool:
-	for action in ["dash", "move_left", "move_right", "move_up", "move_down"]:
+	for action in ["move_left", "move_right", "move_up", "move_down"]:
 		if Input.is_action_just_pressed(action):
 			return true
-	return false
+	return _is_dash_just_pressed()
 
 
 func _lock_mimic_color() -> void:
@@ -853,13 +865,18 @@ func _recover_from_pit(physics: WorldPhysics, zone: int) -> void:
 
 
 func _handle_input() -> void:
-	if Input.is_action_just_pressed("dash") and _dash_cooldown <= 0.0 and _dash_timer <= 0.0:
+	# 同时支持 SHIFT / K / F / 鼠标右键（防止 Windows 中文输入法吞左 Shift！）
+	if _is_dash_just_pressed() and _dash_cooldown <= 0.0 and _dash_timer <= 0.0:
+		# 如果就在可附着道具旁边，优先直接嗖地吸过去进入变色调色！
+		if _try_dash_attach():
+			dash_burst.emit(global_position, GameConfig.COLOR_PLAYER_ACCENT)
+			return
 		var dir := _read_move_input()
 		_dash_dir = dir if dir.length_squared() > 0.01 else facing
 		_dash_timer = GameConfig.PLAYER_DASH_DURATION
 		_dash_cooldown = GameConfig.PLAYER_DASH_COOLDOWN
 		_invuln_timer = maxf(_invuln_timer, GameConfig.PLAYER_DASH_DURATION * 0.85)
-		_squash = Vector2(1.26, 0.78)
+		_squash = Vector2(1.42, 0.66)
 		sound_requested.emit("dash")
 		dash_burst.emit(global_position, GameConfig.COLOR_PLAYER_ACCENT)
 		if _try_dash_attach():

@@ -254,9 +254,9 @@ static func build_layout() -> Dictionary:
 	door_slots.append({"pos": Vector2(1440.0, 280.0), "z": MapSchema.ELEV_HIGH, "zone": MapSchema.ZoneId.ZONE_B, "badge": "F-ROW"})
 	door_slots.append({"pos": Vector2(2580.0, 310.0), "z": MapSchema.ELEV_HIGH, "zone": MapSchema.ZoneId.ZONE_B, "badge": "ENTER"})
 
-	# 12. 可冲刺附着并调色融体的主题道具（色相各异，开局左右一眼可见！）
-	mimic_props.append(MapSchema.make_mimic_prop("KEY_ESC_A", Vector2(1100.0, 1625.0), MapSchema.ELEV_LOW, MapSchema.ZoneId.ZONE_A, Vector2(68.0, 56.0), "keycap", Color("#ff5b6e"), "BLEND"))
-	mimic_props.append(MapSchema.make_mimic_prop("KEY_WASD_A", Vector2(1780.0, 1625.0), MapSchema.ELEV_LOW, MapSchema.ZoneId.ZONE_A, Vector2(68.0, 56.0), "keycap", Color("#4be3ff"), "BLEND"))
+	# 12. 可冲刺附着并调色融体的主题道具（拉近出生点，一眼看见并轻松右键/SHIFT 吸附！）
+	mimic_props.append(MapSchema.make_mimic_prop("KEY_ESC_A", Vector2(1245.0, 1625.0), MapSchema.ELEV_LOW, MapSchema.ZoneId.ZONE_A, Vector2(68.0, 56.0), "keycap", Color("#ff5b6e"), "BLEND"))
+	mimic_props.append(MapSchema.make_mimic_prop("KEY_WASD_A", Vector2(1635.0, 1625.0), MapSchema.ELEV_LOW, MapSchema.ZoneId.ZONE_A, Vector2(68.0, 56.0), "keycap", Color("#4be3ff"), "BLEND"))
 	mimic_props.append(MapSchema.make_mimic_prop("KEY_RGB_L", Vector2(980.0, 1140.0), MapSchema.ELEV_HIGH, MapSchema.ZoneId.ZONE_A, Vector2(64.0, 52.0), "keycap", Color("#ff9e3d"), "BLEND"))
 	mimic_props.append(MapSchema.make_mimic_prop("KEY_RGB_R", Vector2(1900.0, 1140.0), MapSchema.ELEV_HIGH, MapSchema.ZoneId.ZONE_A, Vector2(60.0, 52.0), "switch", Color("#55f0b6"), "BLEND"))
 	mimic_props.append(MapSchema.make_mimic_prop("KEY_VIO_B", Vector2(1040.0, 390.0), MapSchema.ELEV_HIGH, MapSchema.ZoneId.ZONE_B, Vector2(64.0, 52.0), "keycap", Color("#b56bff"), "BLEND"))
