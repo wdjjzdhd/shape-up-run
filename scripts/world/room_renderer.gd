@@ -516,17 +516,30 @@ static func _draw_theme_env_zones(canvas: CanvasItem, font: Font, layout: Dictio
 			var f: Vector2 = d.get("force", Vector2(0, -240))
 			canvas.draw_rect(br, INK)
 			canvas.draw_rect(br.grow(-5.0), Color("#1e4454"))
-			var dir_up := f.y <= 0.0
+			var horiz := absf(f.x) > absf(f.y)
 			var step := fmod(anim_time * 90.0, 44.0)
-			var y := (br.end.y - 24.0 - step) if dir_up else (br.position.y + 24.0 + step)
-			while (y > br.position.y + 16.0) if dir_up else (y < br.end.y - 16.0):
-				var tip := -14.0 if dir_up else 14.0
-				canvas.draw_colored_polygon(PackedVector2Array([
-					Vector2(br.get_center().x, y + tip),
-					Vector2(br.get_center().x - 32.0, y - tip * 0.5),
-					Vector2(br.get_center().x + 32.0, y - tip * 0.5),
-				]), Color("#4ef29b", 0.72))
-				y += -44.0 if dir_up else 44.0
+			if horiz:
+				var dir_r := f.x >= 0.0
+				var x := (br.position.x + 24.0 + step) if dir_r else (br.end.x - 24.0 - step)
+				while (x < br.end.x - 16.0) if dir_r else (x > br.position.x + 16.0):
+					var tip := 14.0 if dir_r else -14.0
+					canvas.draw_colored_polygon(PackedVector2Array([
+						Vector2(x + tip, br.get_center().y),
+						Vector2(x - tip * 0.5, br.get_center().y - 32.0),
+						Vector2(x - tip * 0.5, br.get_center().y + 32.0),
+					]), Color("#4ef29b", 0.72))
+					x += 44.0 if dir_r else -44.0
+			else:
+				var dir_up := f.y <= 0.0
+				var y := (br.end.y - 24.0 - step) if dir_up else (br.position.y + 24.0 + step)
+				while (y > br.position.y + 16.0) if dir_up else (y < br.end.y - 16.0):
+					var tip := -14.0 if dir_up else 14.0
+					canvas.draw_colored_polygon(PackedVector2Array([
+						Vector2(br.get_center().x, y + tip),
+						Vector2(br.get_center().x - 32.0, y - tip * 0.5),
+						Vector2(br.get_center().x + 32.0, y - tip * 0.5),
+					]), Color("#4ef29b", 0.72))
+					y += -44.0 if dir_up else 44.0
 		elif kind == "vortex":
 			var vc: Vector2 = d["center"]
 			var pull_r := float(d.get("pull_r", 760.0))
@@ -764,6 +777,31 @@ static func _draw_gate(canvas: CanvasItem, font: Font, theme_id: int, gd: Dictio
 			while gy < vbody.end.y - 24.0:
 				_draw_gear(canvas, Vector2(vbody.get_center().x, gy), 18.0, 6, anim_time * 1.4, bar_col, Color("#24170a"))
 				gy += 54.0
+		elif theme_id == MapCatalog.ThemeId.MAZE:
+			# 哥特黑铁竖闸 + 金矛尖朝左 + 中央血红封锁徽章
+			var by := vbody.position.y + 26.0
+			while by < vbody.end.y - 18.0:
+				canvas.draw_rect(Rect2(vbody.position.x + 18.0, by, vbody.size.x - 24.0, 10.0), bar_col)
+				canvas.draw_colored_polygon(PackedVector2Array([
+					Vector2(vbody.position.x + 10.0, by + 5.0),
+					Vector2(vbody.position.x + 22.0, by - 3.0),
+					Vector2(vbody.position.x + 22.0, by + 13.0),
+				]), Color("#c9b88a"))
+				by += 32.0
+			var mc := vbody.get_center() + Vector2(6.0, 0.0)
+			canvas.draw_circle(mc, 14.0, INK)
+			canvas.draw_circle(mc, 9.5, Color("#8f324d"))
+			canvas.draw_circle(mc, 4.0, CAUTION_YELLOW)
+		elif theme_id == MapCatalog.ThemeId.BATHTUB:
+			# 日式温泉竖向木格和纸推拉门
+			var inner_v := vbody.grow(-8.0)
+			canvas.draw_rect(inner_v, Color("#f2e4c9"))
+			var sy := inner_v.position.y + 24.0
+			while sy < inner_v.end.y - 12.0:
+				canvas.draw_rect(Rect2(inner_v.position.x, sy, inner_v.size.x, 6.0), frame_col)
+				sy += 34.0
+			canvas.draw_line(Vector2(inner_v.get_center().x, inner_v.position.y), Vector2(inner_v.get_center().x, inner_v.end.y), frame_col, 5.0)
+			canvas.draw_rect(inner_v, frame_col, false, 4.0)
 		else:
 			var by := vbody.position.y + 22.0
 			while by < vbody.end.y - 18.0:

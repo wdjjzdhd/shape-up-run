@@ -53,7 +53,7 @@ func _capture() -> void:
 	# 切回澡堂抓取粉红香皂墙彩虹 hue 滑轨融墙特写！
 	rv.load_theme_layout(MapCatalog.ThemeId.BATHTUB, "normal", door_types)
 	main._camera.zoom = Vector2(1.25, 1.25)
-	p.global_position = Vector2(880.0, 1596.0)
+	p.global_position = Vector2(990.0, 1570.0)
 	p.ground_z = 0.0
 	p.z_height = 0.0
 	p.z_velocity = 0.0
@@ -62,7 +62,7 @@ func _capture() -> void:
 	p._dash_dir = Vector2.UP
 	p._dash_timer = 0.16
 	p.update_player(0.03, rv.obstacles, rv.room_rect, rv)
-	main._snap_camera(Vector2(880.0, 1538.0))
+	main._snap_camera(Vector2(990.0, 1510.0))
 	main._sync_hud_state()
 	await _wait_frames(4)
 	if not await _save_shot("mimic_wall_soap_hue.png"):

@@ -36,10 +36,17 @@ func _run_checks() -> void:
 	var hue_themes := 0
 	var val_themes := 0
 
+	var spawns: Array[Vector2] = []
+	var door_centroids: Array[Vector2] = []
 	for tid in MapCatalog.get_all_themes():
 		rv.load_theme_layout(tid, "normal", door_types)
 		assert(rv.is_using_nonplanar(), "主题 %d 应启用非平面物理" % tid)
 		var p_spawn := rv.get_player_spawn_pos()
+		spawns.append(p_spawn)
+		var c := Vector2.ZERO
+		for dr in rv.doors:
+			c += dr["pos"] as Vector2
+		door_centroids.append(c / float(rv.doors.size()))
 		var ps := ph.sample(p_spawn)
 		assert(bool(ps["supported"]) and not bool(ps["is_pit"]), "主题 %d 出生点必须安全" % tid)
 		for gs in rv.current_layout.get("ghost_spawns_a", []):
@@ -71,6 +78,12 @@ func _run_checks() -> void:
 		assert(bool(rv.open_gates.get("GATE_MID", false)), "主题 %d 休息房内闸应预开" % tid)
 		assert((rv.current_layout.get("walls", []) as Array).size() > 0, "主题 %d 休息房应保留非平面结构" % tid)
 
+	# 防换皮结构断言：5 张图的出生点互不重合（>=300px）且出口门重心各不相同（>=280px）
+	for i in range(spawns.size()):
+		for j in range(i + 1, spawns.size()):
+			assert(spawns[i].distance_to(spawns[j]) >= 300.0, "主题 %d 和 %d 出生点过于雷同！" % [i, j])
+			assert(door_centroids[i].distance_to(door_centroids[j]) >= 280.0, "主题 %d 和 %d 出口门布局过于雷同！" % [i, j])
+
 	# 3. 特色机关实测
 	# 3a. 宅邸节奏地刺 + 传送滑带推力
 	rv.load_theme_layout(MapCatalog.ThemeId.MAZE, "normal", door_types)
@@ -79,8 +92,8 @@ func _run_checks() -> void:
 	assert(rv.is_spike_warning(), "宅邸地刺 2.6s 应进入预警态")
 	rv.update_room(0.9)
 	assert(rv.is_spike_active(), "宅邸地刺 3.5s 应进入弹出伤人态")
-	var conv_f := rv.sample_env_force(Vector2(640, 1500), true)
-	assert(conv_f.y < -100.0, "宅邸传送带应施加向北加速推力，实际=%s" % str(conv_f))
+	var conv_f := rv.sample_env_force(Vector2(660, 1340), true)
+	assert(conv_f.x > 100.0, "宅邸横向传送带应施加向东加速推力，实际=%s" % str(conv_f))
 
 	# 3b. 马桶手动冲水按钮触发 MEGA FLUSH + 旋涡吸力
 	rv.load_theme_layout(MapCatalog.ThemeId.TOILET, "normal", door_types)
@@ -88,13 +101,13 @@ func _run_checks() -> void:
 	var btn_res := rv.check_special_pad_launch(vi["btn_pos"] as Vector2, true)
 	assert(bool(btn_res.get("manual_flush", false)), "踩马桶冲水键应触发 manual_flush")
 	assert(rv.flush_state == 2, "手动冲水后 flush_state 应为 2")
-	assert(rv.sample_env_force(Vector2(1440, 1550), true).length() > 10.0, "马桶旋涡区应有持续吸力")
+	assert(rv.sample_env_force(Vector2(1570, 1520), true).length() > 10.0, "马桶旋涡区应有持续吸力")
 
 	# 3c. 澡堂打滑泡沫池 vs 干燥木栈道 + 橡皮鸭弹飞
 	rv.load_theme_layout(MapCatalog.ThemeId.BATHTUB, "normal", door_types)
-	assert(not rv.is_point_slippery(Vector2(1440, 1650)), "澡堂南木栈道应不打滑")
-	assert(rv.is_point_slippery(Vector2(1440, 1300)), "澡堂中庭泡沫池应打滑")
-	var duck_res := rv.check_special_pad_launch(Vector2(1440, 1350), true)
+	assert(not rv.is_point_slippery(Vector2(440, 1500)), "澡堂左下干木岛应不打滑")
+	assert(rv.is_point_slippery(Vector2(1200, 1500)), "澡堂泡沫池应打滑")
+	var duck_res := rv.check_special_pad_launch(Vector2(900, 1320), true)
 	assert(bool(duck_res.get("triggered", false)) and str(duck_res.get("label", "")) == "QUACK!", "撞大黄鸭应触发 QUACK! 弹飞")
 
 	# 3d. 钟塔整点钟声震荡波信号

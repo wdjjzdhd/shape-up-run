@@ -98,7 +98,7 @@ func _run_checks() -> void:
 	# 7. 非平面蒸汽大澡堂彩色粉红香皂墙验证 hue 彩虹滑轨
 	p.cancel_mimic("timeout")
 	rv.load_theme_layout(MapCatalog.ThemeId.BATHTUB, "normal", [GameConfig.DoorType.SPRING, GameConfig.DoorType.BARRETT, GameConfig.DoorType.MYSTERY])
-	p.global_position = Vector2(880.0, 1596.0)
+	p.global_position = Vector2(990.0, 1570.0)
 	p.ground_z = 0.0
 	p.z_height = 0.0
 	p.z_velocity = 0.0

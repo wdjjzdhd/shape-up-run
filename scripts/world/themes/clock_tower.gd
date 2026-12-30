@@ -128,15 +128,15 @@ static func build_layout() -> Dictionary:
 		{"pos": Vector2(1440.0, 820.0), "radius": 24.0},
 	]
 
-	# 玩家出生在西南外环（彻底告别正南中央！）
-	var spawn := Vector2(530.0, 1480.0)
+	# 玩家出生在东南外环（补齐五图东南/西南/西北/东北/正南五个完全不同出发方位！）
+	var spawn := Vector2(2320.0, 1500.0)
 	var safe_a: Array[Vector2] = [
 		spawn,
 		Vector2(640.0, 960.0),
 		Vector2(530.0, 400.0),
-		Vector2(2360.0, 460.0),
-		Vector2(2560.0, 960.0),
-		Vector2(2360.0, 1460.0),
+		Vector2(2320.0, 420.0),
+		Vector2(2580.0, 960.0),
+		Vector2(530.0, 1480.0),
 	]
 	var safe_b: Array[Vector2] = [
 		Vector2(960.0, 960.0),
@@ -175,9 +175,9 @@ static func build_layout() -> Dictionary:
 		"special_pads": special_pads,
 		"player_spawn": spawn,
 		"ghost_spawns_a": [
-			Vector2(2360.0, 460.0),
-			Vector2(2560.0, 960.0),
-			Vector2(2360.0, 1460.0),
+			Vector2(2320.0, 420.0),
+			Vector2(530.0, 1480.0),
+			Vector2(1440.0, 160.0),
 			Vector2(530.0, 400.0),
 		],
 		"ghost_spawns_b": [
